@@ -1,0 +1,686 @@
+// Myoct! RPCG - Complete Game Data (All 10 Jobs, All 10 Initial Skills, All 64 Numbered Skills 001-064)
+
+window.MYOCT_DATA = (function () {
+  const JOBS = [
+    {
+      id: "knight",
+      name: "騎士",
+      weapon: "ロングソード",
+      icon: "🛡️",
+      hp: 38,
+      atk: 7,
+      def: 1,
+      spd: 120,
+      acc: 32,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "加虐心",
+      passiveDesc: "自身の攻撃で11ダメージ以上を与えた場合、相手の全スキルの残りCTを1ロール伸ばす。",
+      initialSkills: ["init_attack", "init_guard"]
+    },
+    {
+      id: "gunman",
+      name: "ガンマン",
+      weapon: "リボルバー",
+      icon: "🔫",
+      hp: 38,
+      atk: 3,
+      def: 0,
+      spd: 135,
+      acc: 25,
+      mana: 0,
+      normalHits: 2,
+      isRanged: true,
+      ignoreDef: 0,
+      passiveName: "出血",
+      passiveDesc: "通常攻撃は2回ヒット(各基礎3+攻撃力補正)。通常攻撃でダメージを2回与える度に相手の回復を1回無効化する。",
+      initialSkills: ["init_lockon", "init_attack"]
+    },
+    {
+      id: "ninja",
+      name: "ニンジャ",
+      weapon: "忍刀",
+      icon: "🥷",
+      hp: 36,
+      atk: 5,
+      def: 0,
+      spd: 130,
+      acc: 32,
+      mana: 3,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "相対的速度",
+      passiveDesc: "与ダメージを「(自身の速度 - 相手の速度) ÷ 10（切り上げ）」分向上させる。",
+      initialSkills: ["init_ambush", "init_stepin"]
+    },
+    {
+      id: "sage",
+      name: "賢者",
+      weapon: "魔導書",
+      icon: "📖",
+      hp: 31,
+      atk: 2,
+      def: 0,
+      spd: 112,
+      acc: 33,
+      mana: 6,
+      normalHits: 1,
+      isRanged: true,
+      ignoreDef: 0,
+      passiveName: "魔導書の加護",
+      passiveDesc: "装備している間、マナに限り外部（相手）からのいかなる増減干渉も受け付けない。",
+      initialSkills: ["init_wisdom", "init_guard"]
+    },
+    {
+      id: "vampire",
+      name: "ヴァンパイア",
+      weapon: "吸血剣",
+      icon: "🦇",
+      hp: 30,
+      atk: 5,
+      def: 1,
+      spd: 120,
+      acc: 20,
+      mana: 3,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "吸血",
+      passiveDesc: "通常攻撃でダメージを与えた場合、与えたダメージ分体力を回復。超過分は最大体力を増加（上限45）。",
+      initialSkills: ["init_attack", "init_wisdom"]
+    },
+    {
+      id: "samurai",
+      name: "サムライ",
+      weapon: "日本刀",
+      icon: "⚔️",
+      hp: 38,
+      atk: 9,
+      def: 0,
+      spd: 110,
+      acc: 30,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "弾き",
+      passiveDesc: "近接攻撃を受けた際1d100を振り、自身の確定率以下ならば特殊防御［弾き］で攻撃を無効化する。",
+      initialSkills: ["init_crossslash", "init_ambush"]
+    },
+    {
+      id: "warrior",
+      name: "戦士",
+      weapon: "斧",
+      icon: "🪓",
+      hp: 42,
+      atk: 8,
+      def: 2,
+      spd: 80,
+      acc: 25,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "鎧砕き",
+      passiveDesc: "攻撃命中後、相手の防御力を2ロールの間 -6 する（重複しない）。",
+      initialSkills: ["init_growth", "init_attack"]
+    },
+    {
+      id: "assassin",
+      name: "アサシン",
+      weapon: "短刀と短剣",
+      icon: "🗡️",
+      hp: 35,
+      atk: 4,
+      def: 0,
+      spd: 130,
+      acc: 35,
+      mana: 0,
+      normalHits: 2,
+      isRanged: false,
+      ignoreDef: 1,
+      passiveName: "暗殺術",
+      passiveDesc: "通常攻撃は2連撃(各4+補正)でそれぞれ防御力を1無視。確定命中攻撃を[10+(自速度-相手速度)]%で回避。",
+      initialSkills: ["init_stepin", "init_crossslash"]
+    },
+    {
+      id: "archer",
+      name: "アーチャー",
+      weapon: "弓",
+      icon: "🏹",
+      hp: 36,
+      atk: 5,
+      def: 1,
+      spd: 110,
+      acc: 42,
+      mana: 0,
+      normalHits: 1,
+      isRanged: true,
+      ignoreDef: 0,
+      passiveName: "引き絞り",
+      passiveDesc: "1ロール「弦を引く」ことで、次のロールの攻撃ダメージを +4 する。",
+      initialSkills: ["init_lockon", "init_growth"]
+    },
+    {
+      id: "sword_saint",
+      name: "剣聖",
+      weapon: "聖剣",
+      icon: "✨",
+      hp: 38,
+      atk: 7,
+      def: 1,
+      spd: 130,
+      acc: 20,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "神速の剣士",
+      passiveDesc: "［即効］を持つスキルを発動する度に、自身の攻撃力が永続で +1 上昇する。",
+      initialSkills: ["init_godspeed", "init_crossslash"]
+    }
+  ];
+
+  // Initial / Basic Skills (10)
+  const INITIAL_SKILLS = [
+    {
+      id: "init_attack",
+      no: "初期",
+      name: "アタック",
+      category: "buff",
+      categoryLabel: "強化スキル",
+      cost: 0,
+      cd: 3,
+      tags: ["即効"],
+      desc: "このロールの間、自身の攻撃力+3・確定率+10%。［即効］"
+    },
+    {
+      id: "init_lockon",
+      no: "初期",
+      name: "ロックオン",
+      category: "buff",
+      categoryLabel: "強化スキル",
+      cost: 0,
+      cd: 2,
+      tags: [],
+      desc: "次のロールの間、自身の確定率を+50%上昇させる。"
+    },
+    {
+      id: "init_harden",
+      no: "初期",
+      name: "硬化",
+      category: "buff",
+      categoryLabel: "強化スキル",
+      cost: 0,
+      cd: 0,
+      tags: ["除去"],
+      desc: "自身の防御力が永続で+1増える。［除去］"
+    },
+    {
+      id: "init_wisdom",
+      no: "初期",
+      name: "知恵の書",
+      category: "buff",
+      categoryLabel: "強化スキル",
+      cost: 0,
+      cd: 0,
+      tags: [],
+      desc: "マナを3得る。"
+    },
+    {
+      id: "init_guard",
+      no: "初期",
+      name: "ガード",
+      category: "defense",
+      categoryLabel: "防御スキル",
+      cost: 0,
+      cd: 3,
+      tags: [],
+      desc: "シールドを4得る。"
+    },
+    {
+      id: "init_crossslash",
+      no: "初期",
+      name: "十文字切り",
+      category: "attack",
+      categoryLabel: "攻撃スキル",
+      cost: 0,
+      cd: 1,
+      tags: [],
+      isMelee: true,
+      desc: "相手に4ダメージ（+攻撃力）を2回与える。"
+    },
+    {
+      id: "init_stepin",
+      no: "初期",
+      name: "踏み込み",
+      category: "buff",
+      categoryLabel: "強化スキル",
+      cost: 0,
+      cd: 0,
+      tags: ["除去"],
+      desc: "自身の速度が永続で+10上がる。［除去］"
+    },
+    {
+      id: "init_growth",
+      no: "初期",
+      name: "成長",
+      category: "buff",
+      categoryLabel: "強化スキル",
+      cost: 0,
+      cd: 3,
+      tags: [],
+      desc: "自身の攻撃力が永続で+1上がる。"
+    },
+    {
+      id: "init_godspeed",
+      no: "初期",
+      name: "神速切り",
+      category: "attack",
+      categoryLabel: "攻撃スキル",
+      cost: 0,
+      cd: 2,
+      tags: ["即効"],
+      isMelee: true,
+      maxUses: 3,
+      desc: "相手に4ダメージ（+攻撃力）を与える。［即効］（3回使用すると［除外］される）"
+    },
+    {
+      id: "init_ambush",
+      no: "初期",
+      name: "奇襲",
+      category: "attack",
+      categoryLabel: "攻撃スキル",
+      cost: 0,
+      cd: 2,
+      tags: [],
+      isMelee: true,
+      desc: "相手が前ロール時に攻撃していなかった時のみ発動可能。攻撃力+3のダメージを与える。"
+    }
+  ];
+
+  // All 64 Numbered Skills (001 - 064)
+  const NUMBERED_SKILLS = [
+    {
+      id: "001", no: "001", name: "補充", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "自身の［除外］が付与されている全スキルから［除外］を消す（その後このスキルに除外が付与される）。［除去］"
+    },
+    {
+      id: "002", no: "002", name: "マナ増幅", category: "buff", categoryLabel: "強化スキル",
+      cost: 2, cd: 0, tags: [],
+      desc: "2マナを消費して発動し、マナを6得る。"
+    },
+    {
+      id: "003", no: "003", name: "腐食液", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "相手が戦闘前に手に入れた所持スキルからランダム1つに［除外］を付与する。［除去］"
+    },
+    {
+      id: "004", no: "004", name: "トラップ", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "相手のランダムな所持スキル1つに罠を仕掛ける。相手がそのスキルを発動した際、7ダメージを与える。［除去］"
+    },
+    {
+      id: "005", no: "005", name: "掠め取り", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 3, tags: [],
+      desc: "相手が所持しているスキルの中からランダムに1つをコピーして即座に発動する。"
+    },
+    {
+      id: "006", no: "006", name: "確率的オウム", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 3, cd: 3, tags: [],
+      desc: "1d100を振り、0-25:相手攻撃力-2 / 26-50:防御力-2 / 51-75:速度-2 / 76-100:確定率-2（2ロール後に消失）。"
+    },
+    {
+      id: "007", no: "007", name: "リロード", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 3, tags: [],
+      desc: "自身の［除外］がついたスキルから1つを選び、［除外］を解除する。"
+    },
+    {
+      id: "008", no: "008", name: "ワンライフ", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 5, cd: 0, tags: ["除去"],
+      desc: "1d2を振り、1なら自身、2なら相手に4ロールの間「回復無効」を付与する。［除去］"
+    },
+    {
+      id: "009", no: "009", name: "燃える拳", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 2, tags: [],
+      desc: "相手は次の自分の攻撃で受けたダメージに等しい量の最大体力を失う。"
+    },
+    {
+      id: "010", no: "010", name: "この身に 尋常の闇を", category: "attack", categoryLabel: "多段ATK・終幕",
+      cost: "half_mana", costLabel: "現マナ半分", cd: 0, tags: ["除去"],
+      desc: "［龍臨］状態になる。攻撃・スキル発動時に攻撃力+1の魔法追撃(確定50%)。毎自ロル前マナ3消費、払えないと解除＆不足×5の最大体力ダメージ。［除去］"
+    },
+    {
+      id: "011", no: "011", name: "死刑宣告", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "3ロール後、戦闘中最もダメージを与えた回数が多い側が、相手に「与ダメージ回数×4」を確定率100%で与える。［除去］"
+    },
+    {
+      id: "012", no: "012", name: "魔力の盾", category: "defense", categoryLabel: "防御スキル",
+      cost: 2, cd: 3, tags: [],
+      desc: "自身の現在体力の半分（切り上げ）に等しいシールドを得る。"
+    },
+    {
+      id: "013", no: "013", name: "シュレディンガーの猫", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 3, cd: 0, tags: ["除去"],
+      desc: "1d2を振り、1が出たら自身の体力を1/2(切り上げ)、2が出たら相手の体力を1/2(切り上げ)にする。［除去］"
+    },
+    {
+      id: "014", no: "014", name: "デッドリー・デッド・デッドエンド", category: "attack", categoryLabel: "武装",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "体力5消費し武器が［大鎌］化(攻撃×1.2+1、速度+25、確定+25%、毎ロル体力-2)。任意破棄可(破棄後1ロル攻撃力0)。［除去］"
+    },
+    {
+      id: "015", no: "015", name: "星を呑む翼", category: "defense", categoryLabel: "防御・反撃",
+      cost: 2, cd: 3, tags: [],
+      desc: "次に受ける攻撃1回を吸収無効化。次自ロルの攻撃威力に半分加算＆半分回復(使用後次ロル終了まで回復・強化不可)。"
+    },
+    {
+      id: "016", no: "016", name: "全能の瞳", category: "buff", categoryLabel: "強化スキル",
+      cost: 2, cd: 0, tags: ["除去"],
+      desc: "2マナを消費し、自身の体力(最大含む)・攻撃力・防御力をそれぞれ+1する。［除去］"
+    },
+    {
+      id: "017", no: "017", name: "フランケンシュタイン", category: "buff", categoryLabel: "強化スキル",
+      cost: 3, cd: 0, tags: ["除去"],
+      desc: "2ロール以内に倒されると体力30・攻撃×1.3で復活し2ロール行動。期間内に相手を倒せないと死亡直前体力分の貫通ダメージ。［除去］"
+    },
+    {
+      id: "018", no: "018", name: "裁判", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 4, cd: 0, tags: ["除去"],
+      desc: "4ロール後に裁判を開廷。その間最も攻撃回数の多い者の全ステータスを×0.75する。［除去］"
+    },
+    {
+      id: "019", no: "019", name: "プロパガンダ", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 3, cd: 0, tags: ["除去"],
+      desc: "3ロールの間、相手の速度を×0.75にする。［除去］"
+    },
+    {
+      id: "020", no: "020", name: "扇動", category: "buff", categoryLabel: "強化スキル",
+      cost: 3, cd: 0, tags: ["即効", "除去"],
+      desc: "2ロールの間、自身の速度と攻撃力を×1.3にする。［即効］［除去］"
+    },
+    {
+      id: "021", no: "021", name: "魔刻変換", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "以降、マナを消費するスキルは即発動せず、消費マナに等しいロール後にマナ0で自動発動する。［除去］"
+    },
+    {
+      id: "022", no: "022", name: "天上天下開闢斬", category: "attack", categoryLabel: "刺突・貫通",
+      cost: 0, cd: 4, tags: [], isMelee: true,
+      desc: "攻撃力×100%の物理ダメージ。防御力・シールド・ダメージ無効/軽減を全て貫通する。"
+    },
+    {
+      id: "023", no: "023", name: "ゴールドラッシュ", category: "buff", categoryLabel: "強化スキル",
+      cost: 4, cd: 4, tags: [],
+      desc: "1d3を振り、3が出た場合3ロールの間、自身の防御力×1.3、攻撃力×1.3、速度×0.75にする（切り上げ）。"
+    },
+    {
+      id: "024", no: "024", name: "シールドスパイク", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 0, cd: 2, tags: [], isMelee: true,
+      desc: "シールドを2得る。その後シールドを全て消費し、消費した数に等しいダメージ（+攻撃力）を相手に与える。"
+    },
+    {
+      id: "025", no: "025", name: "生への執着", category: "buff", categoryLabel: "回復スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "自身のスキル反動・自傷で倒された場合、2回まで体力5で復活する。［除去］"
+    },
+    {
+      id: "026", no: "026", name: "コズミックインカージョン", category: "attack", categoryLabel: "チャージ・範囲ATK",
+      cost: 0, cd: 4, tags: [],
+      desc: "即座にマナ+3＆3ロール間速度-20%し毎ロルマナ+1。マナ未使用で3獲得すると次の通常攻撃が「攻撃+マナ×1.3」魔法攻撃(確定:速度×マナ、最大70%)に強化。"
+    },
+    {
+      id: "027", no: "027", name: "万有引力の法則", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 4, cd: 0, tags: ["除去"],
+      desc: "3ロールの間、両者の速度をそれぞれ「最大体力÷5（切り上げ）」分下げる。［除去］"
+    },
+    {
+      id: "028", no: "028", name: "回復の劇薬", category: "buff", categoryLabel: "回復スキル",
+      cost: 3, cd: 0, tags: [],
+      desc: "1d2を振り、1なら最大体力×0.75回復、2なら最大体力×0.75の自傷ダメージ。"
+    },
+    {
+      id: "029", no: "029", name: "滅多切り", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 0, cd: 0, tags: ["除去"], isMelee: true,
+      desc: "これまで通常攻撃または初期スキルで相手にダメージを与えた回数だけ、相手に4ダメージを与える。［除去］"
+    },
+    {
+      id: "030", no: "030", name: "予習", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 1, tags: [],
+      desc: "次に自分がマナを得る際、得るマナの数が+4増える。"
+    },
+    {
+      id: "031", no: "031", name: "謀略の書", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 5, tags: [],
+      desc: "相手のマナを最大4失わせ、失わせた分のマナを自分が得る。"
+    },
+    {
+      id: "032", no: "032", name: "呪われし書", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 3, tags: [],
+      desc: "次に相手がマナを得た時、相手は得たマナの3倍のダメージを受ける。"
+    },
+    {
+      id: "033", no: "033", name: "マナの宝珠", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "これ以降、自分がマナを得る際、得るマナの数が毎回+1増える。［除去］"
+    },
+    {
+      id: "034", no: "034", name: "瞑想", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "2ロールの間自身の速度が1になる。2ロール経過後、全ての［除去］スキルからランダムに2つ発動する。［除去］"
+    },
+    {
+      id: "035", no: "035", name: "探索", category: "buff", categoryLabel: "強化スキル",
+      cost: 3, cd: 0, tags: ["除去"],
+      desc: "3マナを消費し、相手の所持スキルを全て公開する。［除去］"
+    },
+    {
+      id: "036", no: "036", name: "呪われし刃", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 4, tags: [], isMelee: true,
+      desc: "相手に4ダメージを与える。命中した場合、相手が次に発動するスキルの効果を無効化する。"
+    },
+    {
+      id: "037", no: "037", name: "ハイゼンベルクのサイコロ", category: "special", categoryLabel: "特殊スキル",
+      cost: 2, cd: 2, tags: [],
+      desc: "1d100を振り、出た番号（001〜064）のスキルの効果を発動する（存在しない番号なら不発）。"
+    },
+    {
+      id: "038", no: "038", name: "煌天を穿つ烈火", category: "buff", categoryLabel: "妨害・自己強化",
+      cost: 4, cd: 0, tags: ["除去"],
+      desc: "6ターン経過後に発動可。体力6回復＆次ロル終了まで速度+30%・与ダメ+20%。相手に1ロル速度-30%・与ダメ-20%＆マナ-3。［除去］"
+    },
+    {
+      id: "039", no: "039", name: "浄化の手", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 2, tags: [], isMelee: true,
+      desc: "相手に3ダメージを与える。命中した場合、相手の防御力が永続で-1下がる。"
+    },
+    {
+      id: "040", no: "040", name: "失明", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "相手に1ダメージ。2ロールの間、相手は通常攻撃不可になり確定率が40%下がる。［除去］"
+    },
+    {
+      id: "041", no: "041", name: "悪魔の霧", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 3, tags: [],
+      desc: "相手に2ダメージを2回与える。使用後、このスロットは全スキルからランダムな別スキルに変化し続ける。"
+    },
+    {
+      id: "042", no: "042", name: "倍返し", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 5, tags: [],
+      desc: "相手が最後に発動したスキルを2回連続で発動する。"
+    },
+    {
+      id: "043", no: "043", name: "守護者の盾", category: "defense", categoryLabel: "防御スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "シールドを1得る。その後シールドを全て消費し、消費した分だけ防御力が永続で増加する。［除去］"
+    },
+    {
+      id: "044", no: "044", name: "覚醒", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "体力が最大体力の半分以下の時のみ発動可。体力10回復、攻撃力+2、防御力+2、マナ+2。［除去］"
+    },
+    {
+      id: "045", no: "045", name: "時計仕掛けの神", category: "buff", categoryLabel: "強化魔法",
+      cost: "turns", costLabel: "自ロール数", cd: 3, tags: [],
+      desc: "自身の経過ロール数に等しいマナを消費。消費したマナ分体力を回復し、このスキル以外の全CTをリセット。"
+    },
+    {
+      id: "046", no: "046", name: "加速", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["即効", "除去"],
+      desc: "以降、自分が［即効］を持つスキルを発動するたびに速度が永続で+3上がる。［即効］［除去］"
+    },
+    {
+      id: "047", no: "047", name: "オーバーヒート", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "自身に1ダメージを4回受ける。その後、自分のスキルの数値効果（ダメージ・回復・シールド等）が全て+1される。［除去］"
+    },
+    {
+      id: "048", no: "048", name: "ムラマサ", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "以降、自分が［除去］スキルを発動するたびに3ダメージを受け、攻撃力が永続で+1増える。［除去］"
+    },
+    {
+      id: "049", no: "049", name: "朽ちた戦斧", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 0, cd: 0, tags: ["除去"], isMelee: true,
+      desc: "この攻撃は確定率+40%され、相手に7+自身の攻撃力分のダメージを与える。［除去］"
+    },
+    {
+      id: "050", no: "050", name: "爆弾", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 0, tags: ["自動発動"],
+      desc: "相手からダメージを受けると相手の手札へ移動する。5ロール経過後に爆発し持ち主に10ダメージを与えて［除外］。"
+    },
+    {
+      id: "051", no: "051", name: "処刑の大斧", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 0, cd: 3, tags: [], isMelee: true,
+      desc: "相手に「自身がこれまでスキルで受けた累計ダメージ+3」のダメージ。相手が倒れなければその半分(切り上げ)の反動ダメージ。"
+    },
+    {
+      id: "052", no: "052", name: "マナブラスト", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 0, cd: 2, tags: [],
+      desc: "マナを1得る。その後、相手に自身の現在マナ数に等しいダメージを与える。"
+    },
+    {
+      id: "053", no: "053", name: "追憶の杖", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 10, cd: 0, tags: [],
+      desc: "10マナ消費して発動。この戦闘中に自分が消費した累計マナ数×2のダメージを相手に与える。"
+    },
+    {
+      id: "054", no: "054", name: "粘り気", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "相手のランダムな所持スキル1つに粘り気を付与。相手がそのスキルを発動した際、相手の速度が永続で-15下がる。［除去］"
+    },
+    {
+      id: "055", no: "055", name: "ブラッドハーレーの黄金列車", category: "attack", categoryLabel: "高威力ATK",
+      cost: 6, cd: 6, tags: [], isMelee: false,
+      desc: "攻撃力の300%の物理ダメージ。固有確定率(初期0%、自身の毎ロール+5%)で命中判定を行う。"
+    },
+    {
+      id: "056", no: "056", name: "ヘイヴンの貪食/ヘリオンの拒食", category: "defense", categoryLabel: "変幻・防衛",
+      cost: 0, cd: 2, tags: ["即効"],
+      desc: "貪食(マナ+2・体力+3)⇄拒食(このターン防御+1・被ダメ-20%)が交互に変化。一巡ごとにCT+1。［即効］"
+    },
+    {
+      id: "057", no: "057", name: "シュレーディンガーの魔法少女", category: "buff", categoryLabel: "終幕・マナ獲得",
+      cost: 0, cd: 0, tags: ["即効", "除去"],
+      desc: "20ターン経過後に発動可。マナ+20。既にマナ21以上なら相手マナ-20＆相手バフ解除＆相手全スキルCT+1。［即効］［除去］"
+    },
+    {
+      id: "058", no: "058", name: "聖潔", category: "defense", categoryLabel: "デバフ解除",
+      cost: 0, cd: 3, tags: [],
+      desc: "マナ+1＆自身のデバフ全解除＆1ターンマイナス効果無効。使用するたび自身の被ダメージが永続で+1。"
+    },
+    {
+      id: "059", no: "059", name: "エントロピー増大の法則", category: "special", categoryLabel: "自動・法則",
+      cost: 0, cd: 0, tags: ["自動発動"],
+      desc: "所持していると自動発動。毎ロール開始時に両者の全ステータスがランダムに「×(1d10÷10)」される（ロール終了で復元）。"
+    },
+    {
+      id: "060", no: "060", name: "地獄門・ゴートゥヘル", category: "attack", categoryLabel: "開門・持続ATK",
+      cost: 3, cd: 0, tags: ["除去"],
+      desc: "開門後、毎自ロール時にマナ2を消費し相手に確定率100%で1固定ダメージ。マナ0で終了。［除去］"
+    },
+    {
+      id: "061", no: "061", name: "飾り物の自由意志", category: "defense", categoryLabel: "防御スキル",
+      cost: 3, cd: 5, tags: [],
+      desc: "発動後3ロールの間、確定率に関するデバフを一切受け付けない。"
+    },
+    {
+      id: "062", no: "062", name: "コールオブサイレンス", category: "obstruction", categoryLabel: "静寂",
+      cost: 5, cd: 3, tags: [],
+      desc: "次の1ターンの間、自分も相手も全てのスキルを発動できなくなる。"
+    },
+    {
+      id: "063", no: "063", name: "非ユークリッド幾何学", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 5, cd: 4, tags: [],
+      desc: "2ロールの間、自身の攻撃スキルが外れた際に1d100を振り「最終確定率×1.2(切り上げ)」未満なら確実に命中させる。"
+    },
+    {
+      id: "064", no: "064", name: "金のコイン", category: "special", categoryLabel: "特殊スキル",
+      cost: 0, cd: 0, tags: ["自動発動"],
+      desc: "戦闘前に引いた時点で自動発動。ランダムなスキルを追加で2つ獲得し、自身はデッキから削除される。"
+    }
+  ];
+
+  const skillMap = new Map();
+  let customSkills = [];
+
+  function rebuildMap() {
+    skillMap.clear();
+    for (const s of INITIAL_SKILLS) skillMap.set(s.id, s);
+    for (const s of NUMBERED_SKILLS) skillMap.set(s.id, s);
+    for (const s of customSkills) skillMap.set(s.id, s);
+  }
+  rebuildMap();
+
+  async function loadCustomSkills() {
+    try {
+      const res = await fetch("./custom_skills.json", { cache: "no-store" });
+      if (!res.ok) return 0;
+      const arr = await res.json();
+      if (!Array.isArray(arr)) return 0;
+      customSkills = arr.filter((s) => s && s.id && s.name).map((s) => ({
+        no: s.no || s.id,
+        category: s.category || "attack",
+        categoryLabel: s.categoryLabel || "カスタムスキル",
+        cost: s.cost ?? 0,
+        cd: s.cd ?? 0,
+        tags: Array.isArray(s.tags) ? s.tags : [],
+        desc: s.desc || "",
+        customEffect: s.customEffect || null,
+        ...s
+      }));
+      rebuildMap();
+      return customSkills.length;
+    } catch {
+      return 0;
+    }
+  }
+
+  function getJob(id) {
+    return JOBS.find((j) => j.id === id) || JOBS[0];
+  }
+
+  function getSkill(id) {
+    return skillMap.get(id) || null;
+  }
+
+  function getPoolSkills() {
+    return [...NUMBERED_SKILLS, ...customSkills];
+  }
+
+  return {
+    JOBS,
+    INITIAL_SKILLS,
+    NUMBERED_SKILLS,
+    getJob,
+    getSkill,
+    getPoolSkills,
+    loadCustomSkills,
+    getCustomCount: () => customSkills.length
+  };
+})();

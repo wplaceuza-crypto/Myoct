@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Myoct! RPCG" />
+  <meta name="theme-color" content="#0f1117" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Myoct! RPCG — 混沌決闘</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-emblem">⚔️</span>
+        <div>
+          <div class="brand-title">Myoct! RPCG</div>
+          <div class="brand-sub">惑星コロシアム — 混沌決闘</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div id="view-switcher" class="btn-row hidden">
+          <span class="muted small">視点:</span>
+          <button id="btn-view-auto" class="btn btn-sm btn-primary">自動(手番)</button>
+          <button id="btn-view-p0" class="btn btn-sm btn-secondary">P1視点</button>
+          <button id="btn-view-p1" class="btn btn-sm btn-secondary">P2視点</button>
+        </div>
+        <span id="conn-badge" class="badge badge-idle">オフライン</span>
+        <span id="pool-badge" class="badge badge-info">スキル読込中...</span>
+        <button id="btn-back-lobby" class="btn btn-ghost btn-sm hidden">ロビーへ戻る</button>
+      </div>
+    </header>
+
+    <!-- LOBBY SCREEN -->
+    <main id="screen-lobby" class="screen">
+      <div class="lobby-grid">
+        <section class="panel lobby-hero">
+          <h1>混沌決闘オンライン</h1>
+          <p class="muted">
+            1ロール＝1ターン（自分・相手で個別カウント）のロールプレイ型カードバトル。<br />
+            役職と5枚のランダムスキルを秘匿したまま、P2P招待コードで2人対戦ができます。
+          </p>
+
+          <div class="form-row">
+            <label for="input-player-name">あなたのプレイヤー名</label>
+            <input id="input-player-name" type="text" maxlength="24" placeholder="例: binary / ぬこねこ" value="決闘者" />
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="p2p-cards">
+            <div class="subpanel">
+              <h3>🏠 ホストとしてルーム作成</h3>
+              <p class="muted small">招待コードを発行し、相手に送ってP2P接続します。</p>
+              <button id="btn-host" class="btn btn-primary full">招待コードを発行</button>
+              <div id="host-code-box" class="code-box hidden">
+                <div class="code-label">招待コード</div>
+                <div class="code-row">
+                  <span id="host-code-text" class="code-value mono">MYOCT-XXXXXX</span>
+                  <button id="btn-copy-code" class="btn btn-sm btn-secondary">コピー</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="subpanel">
+              <h3>🔗 ゲストとして参加</h3>
+              <p class="muted small">ホストから受け取った招待コードを入力してください。</p>
+              <input id="input-join-code" type="text" placeholder="例: MYOCT-A3K9P2" class="mono" />
+              <button id="btn-join" class="btn btn-accent full">コードで参加</button>
+            </div>
+          </div>
+
+          <div id="lobby-status" class="status-bar hidden"></div>
+
+          <div class="divider"></div>
+
+          <div class="local-row">
+            <div class="btn-row">
+              <button id="btn-local" class="btn btn-secondary">🎮 ローカル2人対戦（ドラフトから）</button>
+              <button id="btn-preview-2p" class="btn btn-accent">👁 2人対戦UIプレビュー（即バトル）</button>
+              <button id="btn-open-codex" class="btn btn-ghost">📚 収録スキル一覧</button>
+            </div>
+            <button id="btn-toggle-manual" class="btn btn-ghost btn-sm">手動P2P接続（サーバーレス）</button>
+          </div>
+
+          <!-- Manual Serverless WebRTC Fallback -->
+          <div id="manual-p2p-box" class="subpanel hidden" style="margin-top: 12px;">
+            <h4>🛠 手動P2P接続（PeerJSが使えない環境向け）</h4>
+            <p class="muted small">Discord等でオファー／アンサー文字列を貼り付け合って直接WebRTC接続します。</p>
+            <div class="manual-grid">
+              <div>
+                <button id="btn-manual-offer" class="btn btn-sm btn-primary">1. ホスト：オファー生成</button>
+                <textarea id="ta-manual-out" rows="3" readonly placeholder="生成されたコードがここに表示されます"></textarea>
+              </div>
+              <div>
+                <textarea id="ta-manual-in" rows="3" placeholder="相手から受け取ったコードを貼り付け"></textarea>
+                <div class="btn-row">
+                  <button id="btn-manual-guest" class="btn btn-sm btn-accent">2. ゲスト：オファー読込→アンサー生成</button>
+                  <button id="btn-manual-host-finish" class="btn btn-sm btn-primary">3. ホスト：アンサー読込→接続</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel lobby-rules">
+          <h3>📜 Myoct! 基本ルール要約</h3>
+          <ul class="rule-list">
+            <li><strong>個別ターン制:</strong> 自分のロル（行動）1回ごとに自分のターンが <code>+1</code>。CT・バフ・シールド半減・マナ+1は各自のターン終了時に個別処理されます。</li>
+            <li><strong>秘匿ドラフト:</strong> 10役職から1つ選び、ランダムスキル5枚を獲得（最大3回、1〜5枚引き直し可）。役職と未使用スキルは相手から隠されます。</li>
+            <li><strong>確定率計算:</strong> <code>確定率 × (自速度/100) × (100/相手速度)</code>（小数第一位切り上げ）。</li>
+            <li><strong>シールド:</strong> ダメージをHP代わりに吸収。毎自ロル終了時に半減。</li>
+            <li><strong>［即効］:</strong> 発動したロル中にもう1つ追加行動可能。</li>
+            <li><strong>［除去］:</strong> 発動すると<code>［除外］</code>され再使用不可（007リロードで解除可）。</li>
+            <li><strong>スキル追加:</strong> 実行ファイルと同じフォルダに <code>custom_skills.json</code> を置くと自動でスキルプールに追加されます。</li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+
+    <!-- SETUP / DRAFT SCREEN -->
+    <main id="screen-setup" class="screen hidden">
+      <div class="setup-header panel">
+        <div>
+          <h2>🎭 戦闘準備 — 秘匿ドラフト</h2>
+          <p class="muted small">役職を1つ選び、ランダム配布された5枚のスキルを確認・引き直し（最大3回）してください。</p>
+        </div>
+        <div class="setup-header-actions">
+          <div id="local-setup-switcher" class="btn-row hidden">
+            <button id="btn-setup-p0" class="btn btn-sm btn-primary">P1 の準備</button>
+            <button id="btn-setup-p1" class="btn btn-sm btn-secondary">P2 の準備</button>
+          </div>
+          <div class="ready-pills">
+            <span id="p0-ready-pill" class="badge badge-idle">P1: 準備中</span>
+            <span id="p1-ready-pill" class="badge badge-idle">P2: 準備中</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="setup-grid">
+        <section class="panel">
+          <h3>1. 役職を選択（全10種）</h3>
+          <div id="job-list" class="job-grid"></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <h3>2. 所持スキル（引き直し残り: <span id="mulligan-left" class="mono">3</span>回）</h3>
+            <button id="btn-mulligan" class="btn btn-sm btn-secondary">選択したスキルを引き直す</button>
+          </div>
+          <p class="muted small">引き直したいカードをクリックして選択（1〜5枚）。</p>
+          <div id="draft-skill-list" class="skill-card-list"></div>
+
+          <div class="divider"></div>
+          <div class="ready-bar">
+            <button id="btn-ready" class="btn btn-primary btn-lg full">準備完了！</button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- BATTLE SCREEN (Tabletop Card Layout) -->
+    <main id="screen-battle" class="screen battle-screen hidden">
+      <!-- Victory Banner -->
+      <div id="victory-banner" class="victory-banner hidden">
+        <h2 id="victory-title">🏆 決着！</h2>
+        <div class="btn-row">
+          <button id="btn-rematch" class="btn btn-primary">再戦する（ドラフトへ）</button>
+          <button id="btn-victory-lobby" class="btn btn-secondary">ロビーへ戻る</button>
+        </div>
+      </div>
+
+      <div class="arena-board">
+        <!-- TOP ROW: Opponent Cards (Left: Initial 2, Right: Drawn 5+) -->
+        <div class="arena-row arena-top">
+          <div class="card-tray tray-opp-init">
+            <div class="tray-label">相手 初期スキル</div>
+            <div id="opp-initial-cards" class="card-row"></div>
+          </div>
+          <div class="card-tray tray-opp-drawn">
+            <div class="tray-label">相手 所持スキル</div>
+            <div id="opp-drawn-cards" class="card-row"></div>
+          </div>
+        </div>
+
+        <!-- MIDDLE ROW: Opponent Status | Center Log | Self Status + Attack/Trait Buttons -->
+        <div class="arena-row arena-mid">
+          <!-- Left: Opponent Status -->
+          <div class="mid-side mid-left">
+            <div id="hud-opp" class="status-card panel"></div>
+          </div>
+
+          <!-- Center: Turn Banner + Battle Log + RP Composer -->
+          <div class="mid-center panel">
+            <div id="turn-banner" class="turn-banner">ターン待機中...</div>
+            <div id="rp-log-feed" class="rp-log-feed"></div>
+            <div class="rp-inline">
+              <input id="input-rp-text" type="text" placeholder="💬 セリフ・RP描写（任意・スキルや攻撃と一緒に送信）" />
+            </div>
+          </div>
+
+          <!-- Right: Self Status + Normal Attack & Active Trait Buttons -->
+          <div class="mid-side mid-right">
+            <div id="hud-self" class="status-card panel"></div>
+            <div class="action-dock">
+              <button id="btn-normal-atk" class="btn btn-danger action-main-btn">
+                ⚔️ 通常攻撃発動
+                <span id="normal-acc-hint" class="mono small"></span>
+              </button>
+              <button id="btn-archer-draw" class="btn btn-accent action-trait-btn hidden">
+                🏹 弦を引く
+              </button>
+              <button id="btn-discard-scythe" class="btn btn-secondary action-trait-btn hidden">
+                🩸 大鎌を破棄
+              </button>
+              <button id="btn-wait" class="btn btn-ghost btn-sm action-wait-btn" title="行動せずターン終了">
+                ⏳ 終了
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- BOTTOM ROW: Self Cards (Left: Drawn 5+, Right: Initial 2) -->
+        <div class="arena-row arena-bottom">
+          <div class="card-tray tray-self-drawn">
+            <div class="tray-label">自分 所持スキル</div>
+            <div id="self-drawn-cards" class="card-row"></div>
+          </div>
+          <div class="card-tray tray-self-init">
+            <div class="tray-label">自分 初期スキル</div>
+            <div id="self-initial-cards" class="card-row"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Floating Card Detail Tooltip -->
+    <div id="card-tooltip" class="card-tooltip hidden"></div>
+
+    <!-- Modal for 007 Reload target selection -->
+    <div id="modal-reload" class="modal hidden">
+      <div class="modal-card panel">
+        <h3>🔄 リロード対象を選択</h3>
+        <p class="muted small">［除外］を解除するスキルを選んでください。</p>
+        <div id="reload-target-list" class="btn-col"></div>
+        <button id="btn-reload-cancel" class="btn btn-ghost full" style="margin-top:10px;">キャンセル</button>
+      </div>
+    </div>
+
+    <!-- Modal for Skill Codex (All Included Skills) -->
+    <div id="modal-codex" class="modal hidden">
+      <div class="modal-codex-card panel">
+        <div class="codex-header">
+          <div>
+            <h3 style="margin:0;">📚 収録スキル一覧</h3>
+            <span id="codex-count" class="muted small"></span>
+          </div>
+          <button id="btn-codex-close" class="btn btn-ghost btn-sm">✕ 閉じる</button>
+        </div>
+        <div class="codex-controls">
+          <div class="btn-row">
+            <button id="codex-tab-all" class="btn btn-sm btn-primary">すべて</button>
+            <button id="codex-tab-numbered" class="btn btn-sm btn-secondary">番号付き (001-064)</button>
+            <button id="codex-tab-initial" class="btn btn-sm btn-secondary">初期スキル (10)</button>
+          </div>
+          <input id="codex-search" type="text" placeholder="🔍 番号・スキル名・タグ・効果で検索..." />
+        </div>
+        <div id="codex-list" class="codex-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="engine.js"></script>
+  <script src="net.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
