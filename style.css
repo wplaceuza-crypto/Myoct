@@ -841,11 +841,23 @@ input[type="text"]:focus, textarea:focus {
 .picker-desc { font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .modal-ct-card {
-  width: 520px;
+  width: 620px;
   max-width: 94vw;
-  max-height: 82vh;
+  height: 86vh;
+  max-height: 86vh;
   display: flex;
   flex-direction: column;
+}
+.battle-skill-current-box {
+  flex-shrink: 0;
+  min-height: 88px;
+  max-height: 170px;
+  overflow-y: auto;
+  align-content: flex-start;
+  background: #10131c;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
 }
 .ct-editor-list {
   flex: 1;
