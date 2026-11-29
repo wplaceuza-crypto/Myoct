@@ -9,6 +9,7 @@
   let myPlayerIdx = 0; // In local mode, switches dynamically or pinned via localViewMode
   let localSetupTab = 0;
   let localViewMode = "auto"; // "auto" | "p0" | "p1"
+  let lobbyVerifyMode = false; // Lobby toggle: Normal vs Verification mode
 
   let hostAuthState = null; // Authoritative state (used by host & local)
   let viewState = null; // Current rendered state
@@ -94,6 +95,18 @@
       case "action":
         res = ENG.performAction(hostAuthState, playerIdx, intent.action);
         break;
+      case "set_draft_skills":
+        res = ENG.setDraftSkills(hostAuthState, playerIdx, intent.skillIds);
+        break;
+      case "set_slot_ct":
+        res = ENG.setSlotCt(hostAuthState, intent.targetIdx ?? playerIdx, intent.skillId, intent.isInitial, intent.newCt);
+        break;
+      case "reset_all_ct":
+        res = ENG.resetAllCt(hostAuthState, intent.targetIdx ?? playerIdx);
+        break;
+      case "unexile_all":
+        res = ENG.unexileAll(hostAuthState, intent.targetIdx ?? playerIdx);
+        break;
       case "rematch": {
         const p0Name = hostAuthState.players[0].name;
         const p1Name = hostAuthState.players[1].name;
@@ -129,16 +142,18 @@
       else if (statusType === "waiting" || statusType === "connecting") setConnBadge("接続待機中", "badge-warn");
       else if (statusType === "error") setConnBadge("エラー/切断", "badge-err");
     },
-    onConnected({ mode, playerIdx }) {
+    onConnected({ mode, playerIdx, verifyMode }) {
       sessionMode = mode;
       myPlayerIdx = playerIdx;
       selectedMulligan.clear();
       const myName = ($("input-player-name").value || "").trim() || (playerIdx === 0 ? "プレイヤー1" : "プレイヤー2");
+      const isVerify = !!verifyMode;
 
       if (mode === "local") {
-        setConnBadge("ローカル2人対戦", "badge-ok");
+        setConnBadge(isVerify ? "🧪 検証(ローカル)" : "ローカル2人対戦", "badge-ok");
         hostAuthState = ENG.createGameState({
           hideSecretInfo: false,
+          verifyMode: isVerify,
           p0Name: myName,
           p1Name: "プレイヤー2"
         });
@@ -147,26 +162,44 @@
       } else if (mode === "host") {
         hostAuthState = ENG.createGameState({
           hideSecretInfo: true,
+          verifyMode: isVerify,
           p0Name: myName,
           p1Name: "ゲスト"
         });
-        broadcastState();
+        // Wait for guest handshake to verify mode match before syncing
       } else if (mode === "guest") {
-        // Send our player name to host
-        NET.send({ type: "hello", name: myName });
+        // Send our player name & mode to host for anti-cheat verification
+        NET.send({ type: "hello", name: myName, verifyMode: isVerify });
       }
     },
     onMessage(msg) {
       if (!msg || !msg.type) return;
       if (sessionMode === "host") {
         if (msg.type === "hello" && hostAuthState) {
+          if (!!msg.verifyMode !== !!hostAuthState.settings.verifyMode) {
+            NET.send({
+              type: "reject",
+              message: "モードが一致しません！（通常モードと検証モードではマッチングできません）"
+            });
+            setLobbyStatus("モード不一致の相手からの接続を拒否しました。", "error");
+            setTimeout(() => NET.cleanup(), 300);
+            return;
+          }
           hostAuthState.players[1].name = (msg.name || "ゲスト").slice(0, 24);
           broadcastState();
         } else if (msg.type === "intent") {
           handleIntent(1, msg.intent);
         }
       } else if (sessionMode === "guest") {
-        if (msg.type === "state_sync") {
+        if (msg.type === "reject") {
+          alert(msg.message || "モード不一致のため接続が拒否されました。");
+          NET.cleanup();
+          sessionMode = "none";
+          viewState = null;
+          setLobbyStatus(msg.message || "モード不一致で拒否されました。", "error");
+          setConnBadge("オフライン", "badge-idle");
+          showScreen("lobby");
+        } else if (msg.type === "state_sync") {
           viewState = msg.state;
           render();
         } else if (msg.type === "error") {
@@ -198,6 +231,9 @@
   function renderViewSwitcher() {
     const show = sessionMode === "local" && viewState && viewState.phase !== "setup";
     $("view-switcher").classList.toggle("hidden", !show);
+    const isVerify = !!(viewState && viewState.settings && viewState.settings.verifyMode);
+    $("verify-badge").classList.toggle("hidden", !isVerify);
+    $("btn-open-ct-modal").classList.toggle("hidden", !(isVerify && viewState && viewState.phase === "battle"));
     if (!show) return;
     $("btn-view-auto").className = `btn btn-sm ${localViewMode === "auto" ? "btn-primary" : "btn-secondary"}`;
     $("btn-view-p0").className = `btn btn-sm ${localViewMode === "p0" ? "btn-primary" : "btn-secondary"}`;
@@ -268,18 +304,24 @@
     }
 
     // Drafted Skills
+    const isVerify = !!(viewState.settings && viewState.settings.verifyMode);
+    $("normal-draft-header").classList.toggle("hidden", isVerify);
+    $("normal-draft-hint").classList.toggle("hidden", isVerify);
+    $("verify-draft-header").classList.toggle("hidden", !isVerify);
+    $("verify-picker-box").classList.toggle("hidden", !isVerify);
+
     $("mulligan-left").textContent = String(p.mulligansLeft);
     const draftList = $("draft-skill-list");
     draftList.innerHTML = "";
 
     if (p.draftSkillIds.length === 0) {
-      draftList.innerHTML = `<div class="muted small">← まず役職を選ぶとランダムに5枚のスキルが配られます。</div>`;
+      draftList.innerHTML = `<div class="muted small">${isVerify ? "下の一覧から好きなスキルを追加してください（最大10枚）。" : "← まず役職を選ぶとランダムに5枚のスキルが配られます。"}</div>`;
     } else {
       p.draftSkillIds.forEach((sid, idx) => {
         const def = DATA.getSkill(sid);
         if (!def) return;
         const el = document.createElement("div");
-        el.className = `draft-card ${selectedMulligan.has(idx) ? "selected-mulligan" : ""}`;
+        el.className = `draft-card ${!isVerify && selectedMulligan.has(idx) ? "selected-mulligan" : ""}`;
         const costText = def.costLabel ? `マナ:${def.costLabel}` : `マナ:${def.cost}`;
         el.innerHTML = `
           <div class="skill-head">
@@ -288,12 +330,19 @@
               <span class="pill pill-cost">${costText}</span>
               ${def.cd > 0 ? `<span class="pill pill-cd">CT:${def.cd}</span>` : ""}
               ${def.tags.map((t) => `<span class="pill pill-tag">${t}</span>`).join("")}
+              ${isVerify ? `<span class="pill pill-exile">✕ 削除</span>` : ""}
             </div>
           </div>
           <div class="skill-desc">${def.desc}</div>
         `;
         el.addEventListener("click", () => {
-          if (p.ready || p.mulligansLeft <= 0) return;
+          if (p.ready) return;
+          if (isVerify) {
+            const next = p.draftSkillIds.filter((_, i) => i !== idx);
+            handleIntent(pIdx, { kind: "set_draft_skills", skillIds: next });
+            return;
+          }
+          if (p.mulligansLeft <= 0) return;
           if (selectedMulligan.has(idx)) selectedMulligan.delete(idx);
           else selectedMulligan.add(idx);
           renderSetup();
@@ -302,11 +351,42 @@
       });
     }
 
+    if (isVerify) {
+      renderVerifyPicker(pIdx, p);
+    }
+
     $("btn-mulligan").disabled = p.ready || p.mulligansLeft <= 0 || selectedMulligan.size === 0;
     const readyBtn = $("btn-ready");
     readyBtn.textContent = p.ready ? "準備完了をキャンセル" : "準備完了！";
     readyBtn.className = `btn btn-lg full ${p.ready ? "btn-secondary" : "btn-primary"}`;
     readyBtn.disabled = !p.jobId;
+  }
+
+  function renderVerifyPicker(pIdx, p) {
+    const q = ($("verify-picker-search").value || "").trim().toLowerCase();
+    const pool = DATA.getPoolSkills().filter((s) => {
+      if (!q) return true;
+      return `${s.no} ${s.name} ${s.desc} ${(s.tags || []).join(" ")}`.toLowerCase().includes(q);
+    });
+    const list = $("verify-picker-list");
+    list.innerHTML = "";
+    for (const s of pool) {
+      const row = document.createElement("div");
+      row.className = "picker-row";
+      const already = p.draftSkillIds.includes(s.id);
+      row.innerHTML = `
+        <div class="picker-info">
+          <div class="picker-name">${escapeHtml(s.no)} ${escapeHtml(s.name)}</div>
+          <div class="picker-desc">${escapeHtml(s.desc)}</div>
+        </div>
+        <button type="button" class="btn btn-sm ${already ? "btn-ghost" : "btn-primary"}" ${p.ready || p.draftSkillIds.length >= 10 ? "disabled" : ""}>+ 追加</button>
+      `;
+      row.querySelector("button").addEventListener("click", () => {
+        if (p.ready || p.draftSkillIds.length >= 10) return;
+        handleIntent(pIdx, { kind: "set_draft_skills", skillIds: [...p.draftSkillIds, s.id] });
+      });
+      list.appendChild(row);
+    }
   }
 
   function renderHudCard(el, p, opp, isActive, isSelf) {
@@ -365,7 +445,7 @@
         <div class="hp-bar-text mono">体力 ${p.hp} / ${p.maxHp}${p.shield > 0 ? ` (+🛡️${p.shield})` : ""}</div>
       </div>
       <div class="stat-grid-vertical mono">
-        <span class="stat-chip mana">💧 マナ: ${p.mana}</span>
+        <span class="stat-chip mana">💧 マナ: ${viewState && viewState.settings && viewState.settings.verifyMode ? "∞" : p.mana}</span>
         <span class="stat-chip shield">🛡️ シールド: ${p.shield}</span>
         <span class="stat-chip">⚔️ 攻撃力: ${eff.atk}</span>
         <span class="stat-chip">🛡 防御力: ${eff.def}</span>
@@ -477,6 +557,56 @@
 
     // RP Log Feed
     renderLogFeed();
+    if (!$("modal-verify-ct").classList.contains("hidden")) {
+      renderCtEditor();
+    }
+  }
+
+  function renderCtEditor() {
+    if (!viewState || !viewState.settings || !viewState.settings.verifyMode) return;
+    const ctrlIdx = getActiveControlPlayerIdx();
+    const p = viewState.players[ctrlIdx];
+    const box = $("ct-editor-list");
+    box.innerHTML = "";
+
+    const renderGroup = (title, slots, isInitial) => {
+      const h = document.createElement("div");
+      h.className = "muted small";
+      h.style.margin = "4px 0 2px";
+      h.textContent = title;
+      box.appendChild(h);
+
+      for (const sl of slots) {
+        const def = DATA.getSkill(sl.skillId);
+        if (!def) continue;
+        const row = document.createElement("div");
+        row.className = "ct-row";
+        row.innerHTML = `
+          <div>
+            <div class="ct-row-name">${escapeHtml(def.no)} ${escapeHtml(def.name)}${sl.exiled ? " [除外]" : ""}</div>
+          </div>
+          <div class="ct-controls mono">
+            <button type="button" class="btn btn-sm btn-secondary" data-delta="-1">-1</button>
+            <span class="ct-val">CT:${sl.cdRemaining}</span>
+            <button type="button" class="btn btn-sm btn-secondary" data-delta="1">+1</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-reset="1">0</button>
+          </div>
+        `;
+        row.querySelector('[data-delta="-1"]').addEventListener("click", () => {
+          handleIntent(ctrlIdx, { kind: "set_slot_ct", targetIdx: ctrlIdx, skillId: sl.skillId, isInitial, newCt: Math.max(0, sl.cdRemaining - 1) });
+        });
+        row.querySelector('[data-delta="1"]').addEventListener("click", () => {
+          handleIntent(ctrlIdx, { kind: "set_slot_ct", targetIdx: ctrlIdx, skillId: sl.skillId, isInitial, newCt: sl.cdRemaining + 1 });
+        });
+        row.querySelector('[data-reset="1"]').addEventListener("click", () => {
+          handleIntent(ctrlIdx, { kind: "set_slot_ct", targetIdx: ctrlIdx, skillId: sl.skillId, isInitial, newCt: 0 });
+        });
+        box.appendChild(row);
+      }
+    };
+
+    renderGroup(`${p.name} の初期スキル`, p.initialSlots, true);
+    renderGroup(`${p.name} の所持スキル`, p.drawnSlots, false);
   }
 
   function buildSkillTooltipHtml(def, slot, cost, lockReason, extraNote) {
@@ -659,8 +789,17 @@
   // --- Event Wiring ---
 
   function wireEvents() {
+    const updateLobbyModeUi = () => {
+      $("btn-mode-normal").className = `btn btn-sm ${!lobbyVerifyMode ? "btn-primary" : "btn-secondary"}`;
+      $("btn-mode-verify").className = `btn btn-sm ${lobbyVerifyMode ? "btn-primary" : "btn-secondary"}`;
+      $("verify-mode-note").classList.toggle("hidden", !lobbyVerifyMode);
+      $("input-join-code").placeholder = lobbyVerifyMode ? "例: TEST-A3K9P2" : "例: MYOCT-A3K9P2";
+    };
+    $("btn-mode-normal").addEventListener("click", () => { lobbyVerifyMode = false; updateLobbyModeUi(); });
+    $("btn-mode-verify").addEventListener("click", () => { lobbyVerifyMode = true; updateLobbyModeUi(); });
+
     $("btn-host").addEventListener("click", () => {
-      NET.hostWithCode();
+      NET.hostWithCode(lobbyVerifyMode);
     });
 
     $("btn-copy-code").addEventListener("click", () => {
@@ -672,12 +811,12 @@
     });
 
     $("btn-join").addEventListener("click", () => {
-      NET.joinWithCode($("input-join-code").value);
+      NET.joinWithCode($("input-join-code").value, lobbyVerifyMode);
     });
 
     $("btn-local").addEventListener("click", () => {
       localViewMode = "auto";
-      NET.startLocal();
+      NET.startLocal(lobbyVerifyMode);
     });
 
     $("btn-preview-2p").addEventListener("click", () => {
@@ -687,9 +826,10 @@
       localViewMode = "p0";
       selectedMulligan.clear();
       const myName = ($("input-player-name").value || "").trim() || "プレイヤー1";
-      setConnBadge("2人対戦UIプレビュー", "badge-info");
+      setConnBadge(lobbyVerifyMode ? "🧪 検証UIプレビュー" : "2人対戦UIプレビュー", "badge-info");
       hostAuthState = ENG.createGameState({
         hideSecretInfo: true,
+        verifyMode: lobbyVerifyMode,
         p0Name: myName,
         p1Name: "対戦相手（P2）"
       });
@@ -719,7 +859,7 @@
 
     $("btn-manual-offer").addEventListener("click", async () => {
       try {
-        const code = await NET.createManualOffer();
+        const code = await NET.createManualOffer(lobbyVerifyMode);
         $("ta-manual-out").value = code;
       } catch (e) {
         setLobbyStatus(`エラー: ${e.message}`, "error");
@@ -728,7 +868,7 @@
 
     $("btn-manual-guest").addEventListener("click", async () => {
       try {
-        const code = await NET.acceptManualOffer($("ta-manual-in").value);
+        const code = await NET.acceptManualOffer($("ta-manual-in").value, lobbyVerifyMode);
         $("ta-manual-out").value = code;
       } catch (e) {
         setLobbyStatus(`オファー読込エラー: ${e.message}`, "error");
@@ -753,9 +893,51 @@
       $("host-code-box").classList.add("hidden");
       $("lobby-status").classList.add("hidden");
       $("view-switcher").classList.add("hidden");
+      $("verify-badge").classList.add("hidden");
+      $("btn-open-ct-modal").classList.add("hidden");
+      $("modal-verify-ct").classList.add("hidden");
       setConnBadge("オフライン", "badge-idle");
       showScreen("lobby");
     };
+
+    // Verification Mode Deck Builder & CT Modal Events
+    $("verify-picker-search").addEventListener("input", () => {
+      if (viewState && viewState.phase === "setup") {
+        const pIdx = getActiveSetupPlayerIdx();
+        renderVerifyPicker(pIdx, viewState.players[pIdx]);
+      }
+    });
+    $("btn-verify-clear").addEventListener("click", () => {
+      const pIdx = getActiveSetupPlayerIdx();
+      handleIntent(pIdx, { kind: "set_draft_skills", skillIds: [] });
+    });
+    $("btn-verify-random5").addEventListener("click", () => {
+      const pIdx = getActiveSetupPlayerIdx();
+      const pool = DATA.getPoolSkills().map((s) => s.id);
+      const picked = [];
+      for (let i = 0; i < 5 && pool.length > 0; i++) {
+        const r = Math.floor(Math.random() * pool.length);
+        picked.push(pool.splice(r, 1)[0]);
+      }
+      handleIntent(pIdx, { kind: "set_draft_skills", skillIds: picked });
+    });
+
+    $("btn-open-ct-modal").addEventListener("click", () => {
+      renderCtEditor();
+      $("modal-verify-ct").classList.remove("hidden");
+    });
+    $("btn-ct-close").addEventListener("click", () => $("modal-verify-ct").classList.add("hidden"));
+    $("modal-verify-ct").addEventListener("click", (e) => {
+      if (e.target === $("modal-verify-ct")) $("modal-verify-ct").classList.add("hidden");
+    });
+    $("btn-ct-reset-all").addEventListener("click", () => {
+      const ctrlIdx = getActiveControlPlayerIdx();
+      handleIntent(ctrlIdx, { kind: "reset_all_ct", targetIdx: ctrlIdx });
+    });
+    $("btn-ct-unexile-all").addEventListener("click", () => {
+      const ctrlIdx = getActiveControlPlayerIdx();
+      handleIntent(ctrlIdx, { kind: "unexile_all", targetIdx: ctrlIdx });
+    });
 
     $("btn-back-lobby").addEventListener("click", goLobby);
     $("btn-victory-lobby").addEventListener("click", goLobby);

@@ -30,6 +30,8 @@
           <button id="btn-view-p0" class="btn btn-sm btn-secondary">P1視点</button>
           <button id="btn-view-p1" class="btn btn-sm btn-secondary">P2視点</button>
         </div>
+        <span id="verify-badge" class="badge badge-warn hidden">🧪 検証モード</span>
+        <button id="btn-open-ct-modal" class="btn btn-sm btn-secondary hidden">🧪 CT変更</button>
         <span id="conn-badge" class="badge badge-idle">オフライン</span>
         <span id="pool-badge" class="badge badge-info">スキル読込中...</span>
         <button id="btn-back-lobby" class="btn btn-ghost btn-sm hidden">ロビーへ戻る</button>
@@ -49,6 +51,21 @@
           <div class="form-row">
             <label for="input-player-name">あなたのプレイヤー名</label>
             <input id="input-player-name" type="text" maxlength="24" placeholder="例: binary / ぬこねこ" value="決闘者" />
+          </div>
+
+          <!-- Game Mode Selector (Normal vs Verification) -->
+          <div class="mode-switch-box">
+            <div class="mode-switch-header">
+              <span class="mode-switch-label">対戦モード選択</span>
+              <span class="muted small">※両者が同じモードでないとマッチング不可（ズル防止）</span>
+            </div>
+            <div class="btn-row">
+              <button id="btn-mode-normal" class="btn btn-sm btn-primary">⚔️ 通常モード (MYOCT-)</button>
+              <button id="btn-mode-verify" class="btn btn-sm btn-secondary">🧪 検証モード (TEST-)</button>
+            </div>
+            <div id="verify-mode-note" class="verify-note hidden">
+              🧪 <strong>検証モード有効:</strong> マナ無制限 ／ スキル自由編成 ／ 戦闘中の残りCT変更が可能（<code>TEST-</code>コード専用）
+            </div>
           </div>
 
           <div class="divider"></div>
@@ -148,12 +165,32 @@
         </section>
 
         <section class="panel">
-          <div class="section-head">
+          <div id="normal-draft-header" class="section-head">
             <h3>2. 所持スキル（引き直し残り: <span id="mulligan-left" class="mono">3</span>回）</h3>
             <button id="btn-mulligan" class="btn btn-sm btn-secondary">選択したスキルを引き直す</button>
           </div>
-          <p class="muted small">引き直したいカードをクリックして選択（1〜5枚）。</p>
+          <p id="normal-draft-hint" class="muted small">引き直したいカードをクリックして選択（1〜5枚）。</p>
+
+          <!-- Verification Mode Free Deck Builder Header -->
+          <div id="verify-draft-header" class="hidden">
+            <div class="section-head">
+              <h3>2. 🧪 スキル自由編成（最大10枚）</h3>
+              <div class="btn-row">
+                <button id="btn-verify-random5" class="btn btn-sm btn-secondary">🎲 ランダム5枚</button>
+                <button id="btn-verify-clear" class="btn btn-sm btn-ghost">🗑 クリア</button>
+              </div>
+            </div>
+            <p class="muted small">編成中のスキルをクリックすると削除できます。下の一覧から好きなスキルを追加してください。</p>
+          </div>
+
           <div id="draft-skill-list" class="skill-card-list"></div>
+
+          <!-- Verification Mode Skill Picker -->
+          <div id="verify-picker-box" class="verify-picker hidden">
+            <div class="divider"></div>
+            <input id="verify-picker-search" type="text" placeholder="🔍 追加するスキルを検索（番号・名前・効果）..." />
+            <div id="verify-picker-list" class="verify-picker-list"></div>
+          </div>
 
           <div class="divider"></div>
           <div class="ready-bar">
@@ -248,6 +285,21 @@
         <p class="muted small">［除外］を解除するスキルを選んでください。</p>
         <div id="reload-target-list" class="btn-col"></div>
         <button id="btn-reload-cancel" class="btn btn-ghost full" style="margin-top:10px;">キャンセル</button>
+      </div>
+    </div>
+
+    <!-- Modal for Verification Mode CT Adjustment -->
+    <div id="modal-verify-ct" class="modal hidden">
+      <div class="modal-ct-card panel">
+        <div class="codex-header">
+          <h3 style="margin:0;">🧪 検証モード：残りCT変更</h3>
+          <button id="btn-ct-close" class="btn btn-ghost btn-sm">✕ 閉じる</button>
+        </div>
+        <div class="btn-row" style="margin: 8px 0;">
+          <button id="btn-ct-reset-all" class="btn btn-sm btn-primary">🔄 全スキルCTを0にする</button>
+          <button id="btn-ct-unexile-all" class="btn btn-sm btn-accent">✨ ［除外］をすべて解除</button>
+        </div>
+        <div id="ct-editor-list" class="ct-editor-list"></div>
       </div>
     </div>
 

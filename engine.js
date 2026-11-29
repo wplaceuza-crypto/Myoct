@@ -144,7 +144,8 @@ window.MYOCT_ENGINE = (function () {
     return {
       phase: "setup",
       settings: {
-        hideSecretInfo: settings.hideSecretInfo ?? true
+        hideSecretInfo: settings.hideSecretInfo ?? true,
+        verifyMode: !!settings.verifyMode
       },
       activePlayer: 0,
       globalRolls: 0,
@@ -251,6 +252,52 @@ window.MYOCT_ENGINE = (function () {
     return { ok: true };
   }
 
+  // --- Verification Mode Helpers (strictly gated by state.settings.verifyMode) ---
+
+  function setDraftSkills(state, playerIdx, skillIds) {
+    if (!state.settings.verifyMode) return { ok: false, error: "検証モードでのみ使用できます。" };
+    if (state.phase !== "setup") return { ok: false, error: "セットアップ中ではありません。" };
+    const p = state.players[playerIdx];
+    if (p.ready) return { ok: false, error: "準備完了を解除してから編成してください。" };
+    if (!Array.isArray(skillIds)) return { ok: false, error: "無効なスキル配列です。" };
+    const valid = skillIds.filter((id) => !!DATA.getSkill(id)).slice(0, 10);
+    p.draftSkillIds = valid;
+    return { ok: true };
+  }
+
+  function setSlotCt(state, playerIdx, skillId, isInitial, newCt) {
+    if (!state.settings.verifyMode) return { ok: false, error: "検証モードでのみ使用できます。" };
+    if (state.phase !== "battle") return { ok: false, error: "戦闘中ではありません。" };
+    const p = state.players[playerIdx];
+    const list = isInitial ? p.initialSlots : p.drawnSlots;
+    const slot = list.find((s) => s.skillId === skillId);
+    if (!slot) return { ok: false, error: "スキルが見つかりません。" };
+    slot.cdRemaining = clamp(Math.floor(Number(newCt) || 0), 0, 99);
+    slot.justUsedThisRoll = false;
+    return { ok: true };
+  }
+
+  function resetAllCt(state, playerIdx) {
+    if (!state.settings.verifyMode) return { ok: false, error: "検証モードでのみ使用できます。" };
+    if (state.phase !== "battle") return { ok: false, error: "戦闘中ではありません。" };
+    const p = state.players[playerIdx];
+    for (const sl of [...p.initialSlots, ...p.drawnSlots]) {
+      sl.cdRemaining = 0;
+      sl.justUsedThisRoll = false;
+    }
+    return { ok: true };
+  }
+
+  function unexileAll(state, playerIdx) {
+    if (!state.settings.verifyMode) return { ok: false, error: "検証モードでのみ使用できます。" };
+    if (state.phase !== "battle") return { ok: false, error: "戦闘中ではありません。" };
+    const p = state.players[playerIdx];
+    for (const sl of [...p.initialSlots, ...p.drawnSlots]) {
+      sl.exiled = false;
+    }
+    return { ok: true };
+  }
+
   function startBattle(state) {
     for (let i = 0; i < 2; i++) {
       const p = state.players[i];
@@ -261,7 +308,7 @@ window.MYOCT_ENGINE = (function () {
       p.def = job.def;
       p.spd = job.spd;
       p.acc = job.acc;
-      p.mana = job.mana;
+      p.mana = state.settings.verifyMode ? 99 : job.mana;
       p.shield = 0;
       p.turn = 0;
       p.jobRevealed = true;
@@ -710,7 +757,7 @@ window.MYOCT_ENGINE = (function () {
     if (slot.cdRemaining > 0) return { ok: false, reason: `CT残り${slot.cdRemaining}ロル` };
 
     const cost = getSkillCost(p, def);
-    if (p.mana < cost) return { ok: false, reason: `マナ不足(必要:${cost})` };
+    if (!state.settings.verifyMode && p.mana < cost) return { ok: false, reason: `マナ不足(必要:${cost})` };
 
     if (def.id === "init_ambush" && opp.attackedLastRoll) {
       return { ok: false, reason: "相手が前ロルに攻撃したため不可" };
@@ -1419,10 +1466,10 @@ window.MYOCT_ENGINE = (function () {
         actor.delayedSkills.push({ skillId: skillDef.id, turnsLeft: rawCost });
         notes.push(`⏳ ［魔刻変換］により ${rawCost} ロール後にマナ0で自動発動予約！`);
       } else {
-        // Spend mana
+        // Spend mana (in verifyMode, mana is unlimited so it never decreases, while still tracking totalManaSpent)
         const cost = getSkillCost(actor, skillDef);
         if (cost > 0) {
-          actor.mana -= cost;
+          if (!state.settings.verifyMode) actor.mana -= cost;
           actor.totalManaSpent += cost;
           if (actor.cosmicTurns > 0) actor.cosmicManaSpent = true;
         }
@@ -1759,6 +1806,10 @@ window.MYOCT_ENGINE = (function () {
     selectJob,
     mulliganSkills,
     setPlayerReady,
+    setDraftSkills,
+    setSlotCt,
+    resetAllCt,
+    unexileAll,
     performAction,
     getEffectiveStats,
     calcFinalAccuracy,

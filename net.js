@@ -1,7 +1,8 @@
 // Myoct! RPCG - P2P Invite-Code Networking (PeerJS WebRTC + Manual SDP Fallback + Local 2P)
 
 window.MYOCT_NET = (function () {
-  const PREFIX = "myoct-rpcg-";
+  const PREFIX_NORMAL = "myoct-rpcg-";
+  const PREFIX_VERIFY = "myoct-test-";
   const ICE_CONFIG = {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
@@ -16,6 +17,7 @@ window.MYOCT_NET = (function () {
   let rtcPc = null;
   let rtcDc = null;
   let roomCode = "";
+  let currentVerifyMode = false;
 
   let callbacks = {
     onStatus: () => {},
@@ -41,7 +43,7 @@ window.MYOCT_NET = (function () {
     return (input || "")
       .trim()
       .toUpperCase()
-      .replace(/^MYOCT-?/i, "")
+      .replace(/^(MYOCT|TEST)-?/i, "")
       .replace(/[^A-Z0-9]/g, "");
   }
 
@@ -58,24 +60,31 @@ window.MYOCT_NET = (function () {
     mode = "none";
   }
 
-  function startLocal() {
+  function startLocal(verifyMode = false) {
     cleanup();
     mode = "local";
-    callbacks.onStatus("ローカル2人対戦モード（1PCテスト用）", "connected");
-    callbacks.onConnected({ mode: "local", playerIdx: 0 });
+    currentVerifyMode = !!verifyMode;
+    callbacks.onStatus(
+      verifyMode ? "🧪 検証モード（ローカル2人対戦）" : "ローカル2人対戦モード（1PCテスト用）",
+      "connected"
+    );
+    callbacks.onConnected({ mode: "local", playerIdx: 0, verifyMode: currentVerifyMode });
   }
 
   // --- PeerJS Invite-Code P2P ---
 
-  function hostWithCode() {
+  function hostWithCode(verifyMode = false) {
     cleanup();
     if (typeof window.Peer === "undefined") {
       callbacks.onStatus("PeerJSが読み込めませんでした。インターネット接続を確認するか、手動P2P接続をお使いください。", "error");
       return null;
     }
     mode = "host";
+    currentVerifyMode = !!verifyMode;
     roomCode = genRoomCode();
-    const peerId = PREFIX + roomCode;
+    const prefix = currentVerifyMode ? PREFIX_VERIFY : PREFIX_NORMAL;
+    const labelPrefix = currentVerifyMode ? "TEST" : "MYOCT";
+    const peerId = prefix + roomCode;
     callbacks.onStatus("招待コードを生成中...", "connecting");
 
     peer = new window.Peer(peerId, {
@@ -84,7 +93,11 @@ window.MYOCT_NET = (function () {
     });
 
     peer.on("open", () => {
-      callbacks.onStatus(`招待コード【MYOCT-${roomCode}】で待機中... 相手の参加を待っています`, "waiting", `MYOCT-${roomCode}`);
+      callbacks.onStatus(
+        `${currentVerifyMode ? "🧪 検証モード " : ""}招待コード【${labelPrefix}-${roomCode}】で待機中... 相手の参加を待っています`,
+        "waiting",
+        `${labelPrefix}-${roomCode}`
+      );
     });
 
     peer.on("connection", (incoming) => {
@@ -100,15 +113,25 @@ window.MYOCT_NET = (function () {
       callbacks.onStatus(`接続エラー: ${err.type || err.message}`, "error");
     });
 
-    return `MYOCT-${roomCode}`;
+    return `${labelPrefix}-${roomCode}`;
   }
 
-  function joinWithCode(inputCode) {
+  function joinWithCode(inputCode, verifyMode = false) {
     cleanup();
     if (typeof window.Peer === "undefined") {
       callbacks.onStatus("PeerJSが読み込めませんでした。手動P2P接続をお使いください。", "error");
       return;
     }
+    const rawUpper = (inputCode || "").trim().toUpperCase();
+    if (!verifyMode && rawUpper.startsWith("TEST-")) {
+      callbacks.onStatus("モード不一致：このコードは「検証モード」専用です。検証モードをオンにしてから参加してください。", "error");
+      return;
+    }
+    if (verifyMode && rawUpper.startsWith("MYOCT-")) {
+      callbacks.onStatus("モード不一致：このコードは「通常モード」専用です。検証モードをオフにしてから参加してください。", "error");
+      return;
+    }
+
     const clean = normalizeCode(inputCode);
     if (clean.length < 4) {
       callbacks.onStatus("正しい招待コードを入力してください。", "error");
@@ -116,8 +139,11 @@ window.MYOCT_NET = (function () {
     }
 
     mode = "guest";
+    currentVerifyMode = !!verifyMode;
     roomCode = clean;
-    callbacks.onStatus(`ルーム【MYOCT-${clean}】へP2P接続中...`, "connecting");
+    const prefix = currentVerifyMode ? PREFIX_VERIFY : PREFIX_NORMAL;
+    const labelPrefix = currentVerifyMode ? "TEST" : "MYOCT";
+    callbacks.onStatus(`ルーム【${labelPrefix}-${clean}】へP2P接続中...`, "connecting");
 
     peer = new window.Peer(undefined, {
       config: ICE_CONFIG,
@@ -125,19 +151,22 @@ window.MYOCT_NET = (function () {
     });
 
     peer.on("open", () => {
-      conn = peer.connect(PREFIX + clean, { reliable: true });
+      conn = peer.connect(prefix + clean, { reliable: true });
       wirePeerConn(conn, 1);
     });
 
     peer.on("error", (err) => {
-      callbacks.onStatus(`接続失敗: ${err.type === "peer-unavailable" ? "その招待コードのルームが見つかりません" : (err.message || err.type)}`, "error");
+      callbacks.onStatus(
+        `接続失敗: ${err.type === "peer-unavailable" ? "ルームが見つかりません（招待コード、または通常/検証モードの一致を確認してください）" : (err.message || err.type)}`,
+        "error"
+      );
     });
   }
 
   function wirePeerConn(c, playerIdx) {
     c.on("open", () => {
       callbacks.onStatus(`P2P接続完了！（${playerIdx === 0 ? "ホスト / P1" : "ゲスト / P2"}）`, "connected");
-      callbacks.onConnected({ mode: playerIdx === 0 ? "host" : "guest", playerIdx });
+      callbacks.onConnected({ mode: playerIdx === 0 ? "host" : "guest", playerIdx, verifyMode: currentVerifyMode });
     });
     c.on("data", (data) => {
       callbacks.onMessage(data);
@@ -153,9 +182,10 @@ window.MYOCT_NET = (function () {
 
   // --- Manual Serverless WebRTC SDP Fallback ---
 
-  async function createManualOffer() {
+  async function createManualOffer(verifyMode = false) {
     cleanup();
     mode = "host";
+    currentVerifyMode = !!verifyMode;
     rtcPc = new RTCPeerConnection(ICE_CONFIG);
     rtcDc = rtcPc.createDataChannel("myoct", { ordered: true });
     wireDataChannel(rtcDc, 0);
@@ -169,9 +199,10 @@ window.MYOCT_NET = (function () {
     return code;
   }
 
-  async function acceptManualOffer(offerCode) {
+  async function acceptManualOffer(offerCode, verifyMode = false) {
     cleanup();
     mode = "guest";
+    currentVerifyMode = !!verifyMode;
     const desc = JSON.parse(decodeURIComponent(escape(atob(offerCode.trim()))));
     rtcPc = new RTCPeerConnection(ICE_CONFIG);
     rtcPc.ondatachannel = (ev) => {
@@ -213,7 +244,7 @@ window.MYOCT_NET = (function () {
   function wireDataChannel(dc, playerIdx) {
     dc.onopen = () => {
       callbacks.onStatus(`手動P2P接続完了！（${playerIdx === 0 ? "ホスト / P1" : "ゲスト / P2"}）`, "connected");
-      callbacks.onConnected({ mode: playerIdx === 0 ? "host" : "guest", playerIdx });
+      callbacks.onConnected({ mode: playerIdx === 0 ? "host" : "guest", playerIdx, verifyMode: currentVerifyMode });
     };
     dc.onmessage = (ev) => {
       try {

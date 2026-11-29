@@ -788,6 +788,86 @@ input[type="text"]:focus, textarea:focus {
   border-radius: 8px;
   padding: 10px;
 }
+
+/* Verification Mode UI */
+.mode-switch-box {
+  background: var(--bg-sub);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.mode-switch-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.mode-switch-label { font-weight: 700; font-size: 0.88rem; }
+.verify-note {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.verify-picker { margin-top: 8px; }
+.verify-picker-list {
+  margin-top: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+}
+.picker-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: #131622;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 9px;
+}
+.picker-info { min-width: 0; flex: 1; }
+.picker-name { font-weight: 700; font-size: 0.82rem; }
+.picker-desc { font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.modal-ct-card {
+  width: 520px;
+  max-width: 94vw;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+.ct-editor-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-right: 4px;
+}
+.ct-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-sub);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 10px;
+}
+.ct-row-name { font-weight: 700; font-size: 0.85rem; }
+.ct-controls { display: flex; align-items: center; gap: 6px; }
+.ct-val { min-width: 44px; text-align: center; font-weight: 800; color: var(--gold); }
 @media (max-width: 760px) {
   .codex-grid { grid-template-columns: 1fr; }
 }
