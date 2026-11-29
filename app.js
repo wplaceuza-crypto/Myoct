@@ -400,7 +400,7 @@
     if (p.activeArcherCharge) tags.push("🏹 弦引き(+4)");
     if (p.scytheActive) tags.push("🩸 大鎌装備中");
     if (p.dragonDescentActive) tags.push("🐉 龍臨");
-    if (p.starWingActive) tags.push("🌌 星を呑む翼");
+    if (p.starWingTurns > 0) tags.push(`🌌 星を呑む翼(残${p.starWingTurns}T)`);
     if (p.starWingStoredDmg > 0) tags.push(`🌌 吸収反撃(+${Math.ceil(p.starWingStoredDmg * 0.5)})`);
     if (p.cosmicReady) tags.push("🌌 コズミック準備完了");
     else if (p.cosmicTurns > 0) tags.push(`🌌 コズミック(残${p.cosmicTurns})`);
@@ -712,7 +712,10 @@
   }
 
   function openReloadModal(ctrlIdx, actor) {
-    const exiled = [...actor.initialSlots, ...actor.drawnSlots].filter((s) => s.exiled);
+    const reloaded = actor.reloadedIds || [];
+    const exiled = [...actor.initialSlots, ...actor.drawnSlots].filter(
+      (s) => s.exiled && !reloaded.includes(s.skillId)
+    );
     if (exiled.length <= 1) {
       const rpText = $("input-rp-text").value;
       $("input-rp-text").value = "";

@@ -251,7 +251,7 @@ window.MYOCT_DATA = (function () {
       cd: 1,
       tags: [],
       isMelee: true,
-      desc: "相手に4ダメージ（+攻撃力）を2回与える。"
+      desc: "相手に4ダメージを2回与える。"
     },
     {
       id: "init_stepin",
@@ -286,7 +286,7 @@ window.MYOCT_DATA = (function () {
       tags: ["即効"],
       isMelee: true,
       maxUses: 3,
-      desc: "相手に4ダメージ（+攻撃力）を与える。［即効］（3回使用すると［除外］される）"
+      desc: "相手に4ダメージを与える。［即効］（3回使用すると［除外］される）"
     },
     {
       id: "init_ambush",
@@ -337,7 +337,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "007", no: "007", name: "リロード", category: "buff", categoryLabel: "強化スキル",
       cost: 0, cd: 3, tags: [],
-      desc: "自身の［除外］がついたスキルから1つを選び、［除外］を解除する。"
+      desc: "自身の［除外］がついたスキルから1つを選び、［除外］を解除する。（一度選択したスキルは選べない）"
     },
     {
       id: "008", no: "008", name: "ワンライフ", category: "obstruction", categoryLabel: "妨害スキル",
@@ -377,7 +377,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "015", no: "015", name: "星を呑む翼", category: "defense", categoryLabel: "防御・反撃",
       cost: 2, cd: 3, tags: [],
-      desc: "次に受ける攻撃1回を吸収無効化。次自ロルの攻撃威力に半分加算＆半分回復(使用後次ロル終了まで回復・強化不可)。"
+      desc: "1ターンの間、次に受ける攻撃1回を吸収無効化。次自ロルの攻撃威力に半分加算＆半分回復(使用後次ロル終了まで回復・強化不可)。"
     },
     {
       id: "016", no: "016", name: "全能の瞳", category: "buff", categoryLabel: "強化スキル",
@@ -422,7 +422,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "024", no: "024", name: "シールドスパイク", category: "attack", categoryLabel: "攻撃スキル",
       cost: 0, cd: 2, tags: [], isMelee: true,
-      desc: "シールドを2得る。その後シールドを全て消費し、消費した数に等しいダメージ（+攻撃力）を相手に与える。"
+      desc: "シールドを2得る。その後シールドを全て消費し、消費した数に等しいダメージを相手に与える。"
     },
     {
       id: "025", no: "025", name: "生への執着", category: "buff", categoryLabel: "回復スキル",
@@ -537,7 +537,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "047", no: "047", name: "オーバーヒート", category: "buff", categoryLabel: "強化スキル",
       cost: 0, cd: 0, tags: ["除去"],
-      desc: "自身に1ダメージを4回受ける。その後、自分のスキルの数値効果（ダメージ・回復・シールド等）が全て+1される。［除去］"
+      desc: "自身に1ダメージを4回受ける。その後、自分が持っているスキルの数字（ダメージ・回復・回数・持続ターン・CT・コスト等）にすべて1を足す。［除去］"
     },
     {
       id: "048", no: "048", name: "ムラマサ", category: "buff", categoryLabel: "強化スキル",
@@ -587,7 +587,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "057", no: "057", name: "シュレーディンガーの魔法少女", category: "buff", categoryLabel: "終幕・マナ獲得",
       cost: 0, cd: 0, tags: ["即効", "除去"],
-      desc: "20ターン経過後に発動可。マナ+20。既にマナ21以上なら相手マナ-20＆相手バフ解除＆相手全スキルCT+1。［即効］［除去］"
+      desc: "10ターン経過後に発動可。マナ+20。既にマナ11以上なら相手マナ-10＆相手バフ解除＆相手全スキルCT+1。［即効］［除去］"
     },
     {
       id: "058", no: "058", name: "聖潔", category: "defense", categoryLabel: "デバフ解除",

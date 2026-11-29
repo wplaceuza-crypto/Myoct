@@ -79,6 +79,7 @@ window.MYOCT_ENGINE = (function () {
       muramasaPassive: false,
       manaTimeConvertActive: false,
       delayedSkills: [],
+      reloadedIds: [], // 007 リロード: already-reloaded skill IDs (cannot be chosen again)
       lifeClingLeft: 0,
       // Combat flags
       attackedLastRoll: false,
@@ -104,7 +105,7 @@ window.MYOCT_ENGINE = (function () {
       deathSentenceTurns: 0,
       scytheActive: false,
       scytheDiscardPenalty: false,
-      starWingActive: false,
+      starWingTurns: 0,
       starWingStoredDmg: 0,
       starWingPenaltyTurns: 0,
       frankensteinWatchTurns: 0,
@@ -338,6 +339,11 @@ window.MYOCT_ENGINE = (function () {
     const actor = state.players[actorIdx];
     const startNotes = [];
 
+    // 015 星を呑む翼 expires if 1 turn passed without absorbing an attack
+    if (actor.starWingTurns > 0) {
+      actor.starWingTurns -= 1;
+    }
+
     // 059 エントロピー増大の法則
     if (hasEntropyActive(state)) {
       const d10 = randInt(1, 10);
@@ -552,9 +558,9 @@ window.MYOCT_ENGINE = (function () {
 
     const prevHp = defender.hp;
 
-    // 015 星を呑む翼 absorption (unless pierceAll or self damage)
-    if (!pierceAll && !isSelfSkill && defender.starWingActive && rawDamage > 0) {
-      defender.starWingActive = false;
+    // 015 星を呑む翼 absorption (1-turn window, next 1 attack, unless pierceAll or self damage)
+    if (!pierceAll && !isSelfSkill && defender.starWingTurns > 0 && rawDamage > 0) {
+      defender.starWingTurns = 0;
       defender.starWingStoredDmg = ceil(rawDamage);
       notes.push(`🌌 ${defender.name}の［星を呑む翼］が攻撃(${defender.starWingStoredDmg})を吸収無効化！`);
       return { totalAfterDef: 0, hpDamage: 0, shieldAbsorbed: 0 };
@@ -741,7 +747,8 @@ window.MYOCT_ENGINE = (function () {
   function getRawSkillCost(player, skillDef) {
     if (skillDef.cost === "turns") return player.turn;
     if (skillDef.cost === "half_mana") return ceil(player.mana * 0.5);
-    return Number(skillDef.cost || 0);
+    const base = Number(skillDef.cost || 0);
+    return base > 0 ? base + player.overheatBonus : 0;
   }
 
   function canUseSlot(state, playerIdx, slot) {
@@ -763,8 +770,10 @@ window.MYOCT_ENGINE = (function () {
       return { ok: false, reason: "相手が前ロルに攻撃したため不可" };
     }
     if (def.id === "007") {
-      const hasExiled = [...p.initialSlots, ...p.drawnSlots].some((s) => s.exiled);
-      if (!hasExiled) return { ok: false, reason: "［除外］中のスキルなし" };
+      const hasReloadable = [...p.initialSlots, ...p.drawnSlots].some(
+        (s) => s.exiled && !p.reloadedIds.includes(s.skillId)
+      );
+      if (!hasReloadable) return { ok: false, reason: "解除可能な［除外］スキルなし" };
     }
     if (def.id === "038" && p.turn < 6) {
       return { ok: false, reason: `6ターン経過後に発動可(現在${p.turn})` };
@@ -775,8 +784,8 @@ window.MYOCT_ENGINE = (function () {
     if (def.id === "045" && p.turn === 0) {
       return { ok: false, reason: "経過ロール数が0のため不可" };
     }
-    if (def.id === "057" && p.turn < 20) {
-      return { ok: false, reason: `20ターン経過後に発動可(現在${p.turn})` };
+    if (def.id === "057" && p.turn < 10) {
+      return { ok: false, reason: `10ターン経過後に発動可(現在${p.turn})` };
     }
     return { ok: true };
   }
@@ -864,7 +873,7 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`🛡️ シールド+${4 + oh}`);
         break;
       case "init_crossslash":
-        dealSkillAttack(4 + aStats.atk, 2, { isMelee: true });
+        dealSkillAttack(4, 2 + oh, { isMelee: true });
         break;
       case "init_stepin":
         if (canReceiveBuff(actor)) {
@@ -879,7 +888,7 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       case "init_godspeed":
-        dealSkillAttack(4 + aStats.atk, 1, { isMelee: true });
+        dealSkillAttack(4, 1, { isMelee: true });
         break;
       case "init_ambush":
         dealSkillAttack(3 + aStats.atk, 1, { isMelee: true });
@@ -936,28 +945,30 @@ window.MYOCT_ENGINE = (function () {
         const r = randInt(1, 100);
         const stat = r <= 25 ? "atk" : r <= 50 ? "def" : r <= 75 ? "spd" : "acc";
         const label = { atk: "攻撃力", def: "防御力", spd: "速度", acc: "確定率" }[stat];
-        opp.parrotDebuffs.push({ stat, amount: 2 + oh, turns: 2 });
-        notes.push(`🦜 ${opp.name}の${label}が2ロル間 -${2 + oh}！`);
+        opp.parrotDebuffs.push({ stat, amount: 2 + oh, turns: 2 + oh });
+        notes.push(`🦜 ${opp.name}の${label}が${2 + oh}ロル間 -${2 + oh}！`);
         break;
       }
       case "007": {
         const allSlots = [...actor.initialSlots, ...actor.drawnSlots];
-        const target = (extraTarget && allSlots.find((s) => s.skillId === extraTarget && s.exiled)) || allSlots.find((s) => s.exiled);
+        const canPick = (s) => s.exiled && !actor.reloadedIds.includes(s.skillId);
+        const target = (extraTarget && allSlots.find((s) => s.skillId === extraTarget && canPick(s))) || allSlots.find(canPick);
         if (target) {
           target.exiled = false;
+          actor.reloadedIds.push(target.skillId);
           const tDef = DATA.getSkill(target.skillId);
-          notes.push(`🔄 「${tDef ? tDef.name : target.skillId}」の［除外］を解除！`);
+          notes.push(`🔄 「${tDef ? tDef.name : target.skillId}」の［除外］を解除！（以降リロード対象外）`);
         }
         break;
       }
       case "008": {
         const r = randInt(1, 2);
         if (r === 1) {
-          actor.healBlockTurns = 4;
-          notes.push(`💀 1d2→[1] ${actor.name}に4ロル間「回復無効」付与！`);
+          actor.healBlockTurns = 4 + oh;
+          notes.push(`💀 1d2→[1] ${actor.name}に${4 + oh}ロル間「回復無効」付与！`);
         } else if (canReceiveDebuff(opp)) {
-          opp.healBlockTurns = 4;
-          notes.push(`💀 1d2→[2] ${opp.name}に4ロル間「回復無効」付与！`);
+          opp.healBlockTurns = 4 + oh;
+          notes.push(`💀 1d2→[2] ${opp.name}に${4 + oh}ロル間「回復無効」付与！`);
         }
         break;
       }
@@ -970,8 +981,8 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`🐉 ［龍臨］発動！攻撃・スキル発動時に追撃発生（毎自ロル前マナ3消費）`);
         break;
       case "011":
-        actor.deathSentenceTurns = 3;
-        notes.push(`⚖️ ［死刑宣告］！3ロル後に最多与ダメ回数側が確定ダメージを発動！`);
+        actor.deathSentenceTurns = 3 + oh;
+        notes.push(`⚖️ ［死刑宣告］！${3 + oh}ロル後に最多与ダメ回数側が確定ダメージを発動！`);
         break;
       case "012": {
         const sh = ceil(actor.hp * 0.5) + oh;
@@ -1001,9 +1012,9 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "015":
-        actor.starWingActive = true;
+        actor.starWingTurns = 1 + oh;
         actor.starWingPenaltyTurns = 2;
-        notes.push(`🌌 ［星を呑む翼］展開！次の攻撃1回を吸収無効化する！`);
+        notes.push(`🌌 ［星を呑む翼］展開！${1 + oh}ターンの間、次に受ける攻撃1回を吸収無効化！`);
         break;
       case "016":
         if (canReceiveBuff(actor)) {
@@ -1015,25 +1026,25 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       case "017":
-        actor.frankensteinWatchTurns = 2;
-        notes.push(`⚡ ［フランケンシュタイン］起動！2ロル以内に倒されると体力30で復活！`);
+        actor.frankensteinWatchTurns = 2 + oh;
+        notes.push(`⚡ ［フランケンシュタイン］起動！${2 + oh}ロル以内に倒されると体力30で復活！`);
         break;
       case "018":
-        actor.courtTurns = 4;
+        actor.courtTurns = 4 + oh;
         actor.attackCountSinceJudge = 0;
         opp.attackCountSinceJudge = 0;
-        notes.push(`⚖️ 4ロル後に［裁判］を開廷する！`);
+        notes.push(`⚖️ ${4 + oh}ロル後に［裁判］を開廷する！`);
         break;
       case "019":
         if (canReceiveDebuff(opp)) {
-          opp.propagandaTurns = 3;
-          notes.push(`📢 3ロル間、${opp.name}の速度×0.75！`);
+          opp.propagandaTurns = 3 + oh;
+          notes.push(`📢 ${3 + oh}ロル間、${opp.name}の速度×0.75！`);
         }
         break;
       case "020":
         if (canReceiveBuff(actor)) {
-          actor.inciteTurns = 2;
-          notes.push(`🔥 2ロル間、速度と攻撃力×1.3！`);
+          actor.inciteTurns = 2 + oh;
+          notes.push(`🔥 ${2 + oh}ロル間、速度と攻撃力×1.3！`);
         }
         break;
       case "021":
@@ -1046,8 +1057,8 @@ window.MYOCT_ENGINE = (function () {
       case "023": {
         const r = randInt(1, 3);
         if (r === 3 && canReceiveBuff(actor)) {
-          actor.goldRushTurns = 3;
-          notes.push(`💰 1d3→[3] 大成功！3ロル間、攻撃・防御×1.3、速度×0.75！`);
+          actor.goldRushTurns = 3 + oh;
+          notes.push(`💰 1d3→[3] 大成功！${3 + oh}ロル間、攻撃・防御×1.3、速度×0.75！`);
         } else {
           notes.push(`💰 1d3→[${r}] 不発！`);
         }
@@ -1057,7 +1068,7 @@ window.MYOCT_ENGINE = (function () {
         actor.shield += 2 + oh;
         const consumed = actor.shield;
         actor.shield = 0;
-        dealSkillAttack(consumed + aStats.atk, 1, { isMelee: true });
+        dealSkillAttack(consumed, 1, { isMelee: true });
         break;
       }
       case "025":
@@ -1066,17 +1077,17 @@ window.MYOCT_ENGINE = (function () {
         break;
       case "026": {
         const g = gainMana(state, actor, 3 + oh, false, notes);
-        actor.cosmicTurns = 3;
+        actor.cosmicTurns = 3 + oh;
         actor.cosmicManaGained = 0;
         actor.cosmicManaSpent = false;
         actor.cosmicSlowStacks = 1;
-        notes.push(`🌌 ［コズミックインカージョン］発動！マナ+${g}・3ロル間チャージ開始！`);
+        notes.push(`🌌 ［コズミックインカージョン］発動！マナ+${g}・${3 + oh}ロル間チャージ開始！`);
         break;
       }
       case "027":
-        actor.gravityTurns = 3;
-        if (canReceiveDebuff(opp)) opp.gravityTurns = 3;
-        notes.push(`🪐 ［万有引力の法則］！3ロル間、両者の速度が最大体力÷5分低下！`);
+        actor.gravityTurns = 3 + oh;
+        if (canReceiveDebuff(opp)) opp.gravityTurns = 3 + oh;
+        notes.push(`🪐 ［万有引力の法則］！${3 + oh}ロル間、両者の速度が最大体力÷5分低下！`);
         break;
       case "028": {
         const val = ceil(actor.maxHp * 0.75) + oh;
@@ -1125,8 +1136,8 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`💎 以降の獲得マナ毎回+${1 + oh}！`);
         break;
       case "034":
-        actor.meditationTurns = 2;
-        notes.push(`🧘 瞑想開始！2ロル間速度1、終了後にランダムな［除去］スキル2つ発動！`);
+        actor.meditationTurns = 2 + oh;
+        notes.push(`🧘 瞑想開始！${2 + oh}ロル間速度1、終了後にランダムな［除去］スキル2つ発動！`);
         break;
       case "035":
         for (const sl of opp.drawnSlots) sl.revealed = true;
@@ -1172,12 +1183,12 @@ window.MYOCT_ENGINE = (function () {
       case "040":
         dealSkillAttack(1, 1, { isMelee: false });
         if (canReceiveDebuff(opp)) {
-          opp.blindTurns = 2;
-          notes.push(`🌑 ${opp.name}は2ロル間、通常攻撃不可＆確定率-40%！`);
+          opp.blindTurns = 2 + oh;
+          notes.push(`🌑 ${opp.name}は${2 + oh}ロル間、通常攻撃不可＆確定率-40%！`);
         }
         break;
       case "041":
-        dealSkillAttack(2, 2, { isMelee: false });
+        dealSkillAttack(2, 2 + oh, { isMelee: false });
         break;
       case "042": {
         const lastId = opp.lastSkillUsedId;
@@ -1228,7 +1239,7 @@ window.MYOCT_ENGINE = (function () {
           applyDamage(state, actor, 1, { fixedDamage: true, isSkillDamage: true, isSelfSkill: true }, notes);
         }
         actor.overheatBonus += 1;
-        notes.push(`🔥 オーバーヒート！以降、自分のスキル数値効果が全て+1！`);
+        notes.push(`🔥 オーバーヒート！以降、自分が持っているスキルの数字がすべて+1！`);
         break;
       case "048":
         actor.muramasaPassive = true;
@@ -1284,19 +1295,19 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "057": {
-        const already21 = actor.mana >= 21;
+        const already11 = actor.mana >= 11;
         gainMana(state, actor, 20 + oh, false, notes);
         notes.push(`✨ 魔法少女降臨！マナ+${20 + oh}！`);
-        if (already21) {
-          gainMana(state, opp, -20, true, notes);
+        if (already11) {
+          gainMana(state, opp, -(10 + oh), true, notes);
           opp.activeLockon = false;
           opp.goldRushTurns = 0;
           opp.inciteTurns = 0;
           opp.blazingFlameBuffTurns = 0;
           for (const sl of [...opp.initialSlots, ...opp.drawnSlots]) {
-            sl.cdRemaining = Math.max(sl.cdRemaining, 1);
+            sl.cdRemaining = Math.max(sl.cdRemaining, 1 + oh);
           }
-          notes.push(`🌟 追加効果発動！相手マナ-20＆強化全解除＆相手全スキルCT1付与！`);
+          notes.push(`🌟 追加効果発動！相手マナ-${10 + oh}＆強化全解除＆相手全スキルCT${1 + oh}付与！`);
         }
         break;
       }
@@ -1322,17 +1333,17 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`🔥 地獄門・ゴートゥヘル開門！`);
         break;
       case "061":
-        actor.freeWillTurns = 3;
-        notes.push(`🛡️ 3ロル間、確定率デバフ無効！`);
+        actor.freeWillTurns = 3 + oh;
+        notes.push(`🛡️ ${3 + oh}ロル間、確定率デバフ無効！`);
         break;
       case "062":
-        actor.silenceTurns = 1;
-        opp.silenceTurns = 1;
-        notes.push(`🔇 コールオブサイレンス！1ターンの間、両者スキル発動不可！`);
+        actor.silenceTurns = 1 + oh;
+        opp.silenceTurns = 1 + oh;
+        notes.push(`🔇 コールオブサイレンス！${1 + oh}ターンの間、両者スキル発動不可！`);
         break;
       case "063":
-        actor.nonEuclideanTurns = 2;
-        notes.push(`📐 2ロル間、攻撃スキル外れ時に確定率×1.2で再判定！`);
+        actor.nonEuclideanTurns = 2 + oh;
+        notes.push(`📐 ${2 + oh}ロル間、攻撃スキル外れ時に確定率×1.2で再判定！`);
         break;
       default: {
         const ce = skillDef.customEffect;
@@ -1524,14 +1535,14 @@ window.MYOCT_ENGINE = (function () {
           if (skillDef.id !== "010") triggerDragonFollowup(state, actor, opp, notes);
         }
 
-        // Cooldown (056 increases CT per cycle)
+        // Cooldown (056 increases CT per cycle; 047 Overheat adds +1 to CT)
         const baseCd = skillDef.id === "056" ? skillDef.cd + actor.heavenHellCycles : skillDef.cd;
-        if (baseCd > 0) slot.cdRemaining = baseCd;
+        if (baseCd > 0) slot.cdRemaining = baseCd + actor.overheatBonus;
 
-        // ［除去］ or maxUses
+        // ［除去］ or maxUses (047 Overheat adds +1 to maxUses)
         if (isRemove) {
           slot.exiled = true;
-        } else if (slot.maxUses > 0 && slot.uses >= slot.maxUses) {
+        } else if (slot.maxUses > 0 && slot.uses >= slot.maxUses + actor.overheatBonus) {
           slot.exiled = true;
         }
 
