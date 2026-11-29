@@ -107,6 +107,12 @@
       case "unexile_all":
         res = ENG.unexileAll(hostAuthState, intent.targetIdx ?? playerIdx);
         break;
+      case "add_battle_skill":
+        res = ENG.addBattleSkill(hostAuthState, intent.targetIdx ?? playerIdx, intent.skillId);
+        break;
+      case "remove_battle_skill":
+        res = ENG.removeBattleSkill(hostAuthState, intent.targetIdx ?? playerIdx, intent.slotIndex);
+        break;
       case "rematch": {
         const p0Name = hostAuthState.players[0].name;
         const p1Name = hostAuthState.players[1].name;
@@ -559,6 +565,55 @@
     renderLogFeed();
     if (!$("modal-verify-ct").classList.contains("hidden")) {
       renderCtEditor();
+      renderBattleSkillEditor();
+    }
+  }
+
+  function renderBattleSkillEditor() {
+    if (!viewState || !viewState.settings || !viewState.settings.verifyMode) return;
+    const ctrlIdx = getActiveControlPlayerIdx();
+    const p = viewState.players[ctrlIdx];
+
+    const curBox = $("battle-skill-current");
+    curBox.innerHTML = "";
+    if (p.drawnSlots.length === 0) {
+      curBox.innerHTML = `<span class="muted small">所持スキルなし（下から追加してください）</span>`;
+    } else {
+      p.drawnSlots.forEach((sl, idx) => {
+        const def = DATA.getSkill(sl.skillId);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-sm btn-secondary";
+        btn.textContent = `${def ? def.no + " " + def.name : sl.skillId} ✕`;
+        btn.addEventListener("click", () => {
+          handleIntent(ctrlIdx, { kind: "remove_battle_skill", targetIdx: ctrlIdx, slotIndex: idx });
+        });
+        curBox.appendChild(btn);
+      });
+    }
+
+    const q = ($("battle-skill-search").value || "").trim().toLowerCase();
+    const pool = [...DATA.getPoolSkills(), ...DATA.INITIAL_SKILLS].filter((s) => {
+      if (!q) return true;
+      return `${s.no} ${s.name} ${s.desc} ${(s.tags || []).join(" ")}`.toLowerCase().includes(q);
+    });
+    const list = $("battle-skill-picker");
+    list.innerHTML = "";
+    for (const s of pool) {
+      const row = document.createElement("div");
+      row.className = "picker-row";
+      row.innerHTML = `
+        <div class="picker-info">
+          <div class="picker-name">${escapeHtml(s.no)} ${escapeHtml(s.name)}</div>
+          <div class="picker-desc">${escapeHtml(s.desc)}</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" ${p.drawnSlots.length >= 10 ? "disabled" : ""}>+ 追加</button>
+      `;
+      row.querySelector("button").addEventListener("click", () => {
+        if (p.drawnSlots.length >= 10) return;
+        handleIntent(ctrlIdx, { kind: "add_battle_skill", targetIdx: ctrlIdx, skillId: s.id });
+      });
+      list.appendChild(row);
     }
   }
 
@@ -925,8 +980,21 @@
       handleIntent(pIdx, { kind: "set_draft_skills", skillIds: picked });
     });
 
+    const setVerifyTab = (tab) => {
+      $("btn-vtab-ct").className = `btn btn-sm ${tab === "ct" ? "btn-primary" : "btn-secondary"}`;
+      $("btn-vtab-skills").className = `btn btn-sm ${tab === "skills" ? "btn-primary" : "btn-secondary"}`;
+      $("vpanel-ct").classList.toggle("hidden", tab !== "ct");
+      $("vpanel-skills").classList.toggle("hidden", tab !== "skills");
+      if (tab === "ct") renderCtEditor();
+      else renderBattleSkillEditor();
+    };
+    $("btn-vtab-ct").addEventListener("click", () => setVerifyTab("ct"));
+    $("btn-vtab-skills").addEventListener("click", () => setVerifyTab("skills"));
+    $("battle-skill-search").addEventListener("input", renderBattleSkillEditor);
+
     $("btn-open-ct-modal").addEventListener("click", () => {
       renderCtEditor();
+      renderBattleSkillEditor();
       $("modal-verify-ct").classList.remove("hidden");
     });
     $("btn-ct-close").addEventListener("click", () => $("modal-verify-ct").classList.add("hidden"));

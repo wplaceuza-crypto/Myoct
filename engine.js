@@ -299,6 +299,27 @@ window.MYOCT_ENGINE = (function () {
     return { ok: true };
   }
 
+  function addBattleSkill(state, playerIdx, skillId) {
+    if (!state.settings.verifyMode) return { ok: false, error: "検証モードでのみ使用できます。" };
+    if (state.phase !== "battle") return { ok: false, error: "戦闘中ではありません。" };
+    if (!DATA.getSkill(skillId)) return { ok: false, error: "不明なスキルです。" };
+    const p = state.players[playerIdx];
+    if (p.drawnSlots.length >= 10) return { ok: false, error: "所持スキルは最大10枚までです。" };
+    p.drawnSlots.push(createSkillSlot(skillId, false));
+    return { ok: true };
+  }
+
+  function removeBattleSkill(state, playerIdx, slotIndex) {
+    if (!state.settings.verifyMode) return { ok: false, error: "検証モードでのみ使用できます。" };
+    if (state.phase !== "battle") return { ok: false, error: "戦闘中ではありません。" };
+    const p = state.players[playerIdx];
+    if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= p.drawnSlots.length) {
+      return { ok: false, error: "無効なスロットです。" };
+    }
+    p.drawnSlots.splice(slotIndex, 1);
+    return { ok: true };
+  }
+
   function startBattle(state) {
     for (let i = 0; i < 2; i++) {
       const p = state.players[i];
@@ -1821,6 +1842,8 @@ window.MYOCT_ENGINE = (function () {
     setSlotCt,
     resetAllCt,
     unexileAll,
+    addBattleSkill,
+    removeBattleSkill,
     performAction,
     getEffectiveStats,
     calcFinalAccuracy,
