@@ -360,9 +360,26 @@ window.MYOCT_ENGINE = (function () {
     const actor = state.players[actorIdx];
     const startNotes = [];
 
-    // 015 星を呑む翼 expires if 1 turn passed without absorbing an attack
+    // Shield halves at the start of own turn (so newly gained shield lasts through opponent's turn!)
+    if (actor.shield > 0) {
+      actor.shield = actor.shield <= 1 ? 0 : ceil(actor.shield * 0.5);
+    }
+
+    // "Until next turn starts" buffs expire cleanly here
+    actor.hellionDefActive = false;
+    if (actor.purityImmuneTurns > 0) actor.purityImmuneTurns -= 1;
+    if (actor.silenceTurns > 0) actor.silenceTurns -= 1;
+
+    // 015 星を呑む翼 expires at start of next turn; grant half absorbed dmg as ATK & HP heal!
     if (actor.starWingTurns > 0) {
       actor.starWingTurns -= 1;
+    }
+    if (actor.starWingStoredDmg > 0) {
+      const half = ceil(actor.starWingStoredDmg * 0.5);
+      actor.starWingStoredDmg = 0;
+      actor.thisRollAtkBuff += half;
+      startNotes.push(`🌌 ［星を呑む翼］吸収還元！このターン攻撃力+${half}`);
+      healPlayer(actor, half, startNotes, 0, true);
     }
 
     // 059 エントロピー増大の法則
@@ -517,9 +534,9 @@ window.MYOCT_ENGINE = (function () {
     }
   }
 
-  function healPlayer(player, amount, notes = [], allowOverflowMax = 0) {
+  function healPlayer(player, amount, notes = [], allowOverflowMax = 0, ignoreStarWingPenalty = false) {
     if (amount <= 0) return 0;
-    if (player.healBlockTurns > 0 || player.starWingPenaltyTurns > 0) {
+    if (player.healBlockTurns > 0 || (!ignoreStarWingPenalty && player.starWingPenaltyTurns > 0)) {
       notes.push(`🚫 ${player.name}は現在回復できない！`);
       return 0;
     }
@@ -579,11 +596,11 @@ window.MYOCT_ENGINE = (function () {
 
     const prevHp = defender.hp;
 
-    // 015 星を呑む翼 absorption (1-turn window, next 1 attack, unless pierceAll or self damage)
+    // 015 星を呑む翼 absorption (until next turn starts, absorbs opponent attacks & negates damage)
     if (!pierceAll && !isSelfSkill && defender.starWingTurns > 0 && rawDamage > 0) {
-      defender.starWingTurns = 0;
-      defender.starWingStoredDmg = ceil(rawDamage);
-      notes.push(`🌌 ${defender.name}の［星を呑む翼］が攻撃(${defender.starWingStoredDmg})を吸収無効化！`);
+      const absorbed = ceil(rawDamage);
+      defender.starWingStoredDmg += absorbed;
+      notes.push(`🌌 ${defender.name}の［星を呑む翼］が攻撃(${absorbed})を吸収無効化！`);
       return { totalAfterDef: 0, hpDamage: 0, shieldAbsorbed: 0 };
     }
 
@@ -700,7 +717,8 @@ window.MYOCT_ENGINE = (function () {
     }
 
     if (hit && isMelee && !pierceAll && defender.jobId === "samurai") {
-      if (randInt(1, 100) <= dStats.acc) {
+      const parryChance = Math.min(30, dStats.acc);
+      if (randInt(1, 100) <= parryChance) {
         notes.push(`⚔️ 弾かれた！（${defender.name}の［弾き］）`);
         return false;
       }
@@ -820,7 +838,6 @@ window.MYOCT_ENGINE = (function () {
     const oh = actor.overheatBonus; // 047 オーバーヒート bonus
     const archerBonus = actor.activeArcherCharge ? 4 : 0;
     const ninjaBonus = getNinjaSpeedBonus(actor, opp);
-    const starBonus = actor.starWingStoredDmg > 0 ? ceil(actor.starWingStoredDmg * 0.5) : 0;
     const isBasicSkill = slot ? slot.isInitial : false;
 
     const dealSkillAttack = (baseDmg, hits = 1, opts = {}) => {
@@ -828,7 +845,6 @@ window.MYOCT_ENGINE = (function () {
       actor.attackCountSinceJudge += 1;
       let totalHp = 0;
       let totalAfter = 0;
-      let starConsumed = false;
 
       for (let h = 0; h < hits; h++) {
         const hitOk = resolveAttackHit(state, actor, opp, {
@@ -839,8 +855,7 @@ window.MYOCT_ENGINE = (function () {
           isAttackSkill: true
         }, notes);
         if (hitOk) {
-          const extra = (opts.noBonus ? 0 : archerBonus + ninjaBonus) + (!starConsumed ? starBonus : 0);
-          starConsumed = true;
+          const extra = opts.noBonus ? 0 : archerBonus + ninjaBonus;
           const res = applyDamage(state, opp, baseDmg + oh + extra, {
             ignoreDef: opts.ignoreDef || 0,
             fixedDamage: opts.fixedDamage || false,
@@ -851,11 +866,6 @@ window.MYOCT_ENGINE = (function () {
           totalHp += res.hpDamage;
           totalAfter += res.totalAfterDef;
         }
-      }
-      if (starConsumed && actor.starWingStoredDmg > 0) {
-        const healAmt = ceil(actor.starWingStoredDmg * 0.5);
-        actor.starWingStoredDmg = 0;
-        healPlayer(actor, healAmt, notes);
       }
       if (totalAfter > 0) {
         applyOnHitJobPassives(actor, opp, totalHp, totalAfter, false, isBasicSkill, notes);
@@ -1035,7 +1045,7 @@ window.MYOCT_ENGINE = (function () {
       case "015":
         actor.starWingTurns = 1 + oh;
         actor.starWingPenaltyTurns = 2;
-        notes.push(`🌌 ［星を呑む翼］展開！${1 + oh}ターンの間、次に受ける攻撃1回を吸収無効化！`);
+        notes.push(`🌌 ［星を呑む翼］展開！次ターン開始時まで相手の攻撃を吸収無効化！`);
         break;
       case "016":
         if (canReceiveBuff(actor)) {
@@ -1359,8 +1369,8 @@ window.MYOCT_ENGINE = (function () {
         break;
       case "062":
         actor.silenceTurns = 1 + oh;
-        opp.silenceTurns = 1 + oh;
-        notes.push(`🔇 コールオブサイレンス！${1 + oh}ターンの間、両者スキル発動不可！`);
+        opp.silenceTurns = 2 + oh;
+        notes.push(`🔇 コールオブサイレンス！次ターン開始時まで両者スキル発動不可！`);
         break;
       case "063":
         actor.nonEuclideanTurns = 2 + oh;
@@ -1410,7 +1420,6 @@ window.MYOCT_ENGINE = (function () {
       const aStats = getEffectiveStats(actor);
       const archerBonus = actor.activeArcherCharge ? 4 : 0;
       const ninjaBonus = getNinjaSpeedBonus(actor, opp);
-      const starBonus = actor.starWingStoredDmg > 0 ? ceil(actor.starWingStoredDmg * 0.5) : 0;
 
       // 026 コズミックインカージョン強化通常攻撃
       if (actor.cosmicReady) {
@@ -1419,16 +1428,11 @@ window.MYOCT_ENGINE = (function () {
         actor.mana = 0;
         actor.totalManaSpent += manaUsed;
         actor.cosmicReady = false;
-        const dmgVal = aStats.atk + ceil(manaUsed * 1.3) + archerBonus + ninjaBonus + starBonus;
+        const dmgVal = aStats.atk + ceil(manaUsed * 1.3) + archerBonus + ninjaBonus;
         const acc = Math.min(70, aStats.spd * manaUsed);
         const hitOk = resolveAttackHit(state, actor, opp, { isMelee: false, overrideAcc: acc, isAttackSkill: true }, notes);
         if (hitOk) {
           const res = applyDamage(state, opp, dmgVal, { isSkillDamage: true, attacker: actor }, notes);
-          if (actor.starWingStoredDmg > 0) {
-            const h = ceil(actor.starWingStoredDmg * 0.5);
-            actor.starWingStoredDmg = 0;
-            healPlayer(actor, h, notes);
-          }
           if (res.totalAfterDef > 0) applyOnHitJobPassives(actor, opp, res.hpDamage, res.totalAfterDef, true, false, notes);
         }
       } else {
@@ -1437,13 +1441,11 @@ window.MYOCT_ENGINE = (function () {
         const isMelee = actor.scytheActive ? true : !job.isRanged;
         let totalHp = 0;
         let totalAfter = 0;
-        let starConsumed = false;
 
         for (let h = 0; h < hits; h++) {
           const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
           if (hitOk) {
-            const extra = archerBonus + ninjaBonus + (!starConsumed ? starBonus : 0);
-            starConsumed = true;
+            const extra = archerBonus + ninjaBonus;
             const res = applyDamage(state, opp, aStats.atk + extra, {
               ignoreDef: job.ignoreDef || 0,
               isSkillDamage: false,
@@ -1452,11 +1454,6 @@ window.MYOCT_ENGINE = (function () {
             totalHp += res.hpDamage;
             totalAfter += res.totalAfterDef;
           }
-        }
-        if (starConsumed && actor.starWingStoredDmg > 0) {
-          const hAmt = ceil(actor.starWingStoredDmg * 0.5);
-          actor.starWingStoredDmg = 0;
-          healPlayer(actor, hAmt, notes);
         }
         if (totalAfter > 0) {
           applyOnHitJobPassives(actor, opp, totalHp, totalAfter, true, false, notes);
@@ -1716,11 +1713,8 @@ window.MYOCT_ENGINE = (function () {
     if (actor.blazingFlameBuffTurns > 0) actor.blazingFlameBuffTurns -= 1;
     if (actor.blazingFlameDebuffTurns > 0) actor.blazingFlameDebuffTurns -= 1;
     if (actor.blindTurns > 0) actor.blindTurns -= 1;
-    if (actor.purityImmuneTurns > 0) actor.purityImmuneTurns -= 1;
     if (actor.freeWillTurns > 0) actor.freeWillTurns -= 1;
-    if (actor.silenceTurns > 0) actor.silenceTurns -= 1;
     if (actor.nonEuclideanTurns > 0) actor.nonEuclideanTurns -= 1;
-    actor.hellionDefActive = false;
     actor.scytheDiscardPenalty = false;
 
     // 026 コズミックインカージョン end-of-roll mana charge
@@ -1769,8 +1763,7 @@ window.MYOCT_ENGINE = (function () {
       }
     }
 
-    // Shield halving & Mana regen (+1)
-    if (actor.shield > 0) actor.shield = actor.shield <= 1 ? 0 : ceil(actor.shield * 0.5);
+    // Mana regen (+1) at end of own roll (shield now halves at start of next own turn!)
     gainMana(state, actor, 1, false, endNotes);
     actor.goldenTrainAcc = Math.min(100, actor.goldenTrainAcc + 5);
 

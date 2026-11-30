@@ -97,17 +97,17 @@ window.MYOCT_DATA = (function () {
       name: "サムライ",
       weapon: "日本刀",
       icon: "⚔️",
-      hp: 38,
+      hp: 35,
       atk: 9,
       def: 0,
-      spd: 110,
+      spd: 100,
       acc: 30,
       mana: 0,
       normalHits: 1,
       isRanged: false,
       ignoreDef: 0,
       passiveName: "弾き",
-      passiveDesc: "近接攻撃を受けた際1d100を振り、自身の確定率以下ならば特殊防御［弾き］で攻撃を無効化する。",
+      passiveDesc: "近接攻撃を受けた際1d100を振り、自身の確定率（上限30%）以下ならば特殊防御［弾き］で攻撃を無効化する。",
       initialSkills: ["init_crossslash", "init_ambush"]
     },
     {
@@ -377,7 +377,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "015", no: "015", name: "星を呑む翼", category: "defense", categoryLabel: "防御・反撃",
       cost: 2, cd: 3, tags: [],
-      desc: "1ターンの間、次に受ける攻撃1回を吸収無効化。次自ロルの攻撃威力に半分加算＆半分回復(使用後次ロル終了まで回復・強化不可)。"
+      desc: "次ターン開始時まで、相手から受ける攻撃を吸収しダメージを無効化する。次ターン、吸収した値の半分の攻撃力と半分の体力回復を得る。(使用後次ロル終了まで他の回復・強化不可)"
     },
     {
       id: "016", no: "016", name: "全能の瞳", category: "buff", categoryLabel: "強化スキル",
@@ -582,7 +582,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "056", no: "056", name: "ヘイヴンの貪食/ヘリオンの拒食", category: "defense", categoryLabel: "変幻・防衛",
       cost: 0, cd: 2, tags: ["即効"],
-      desc: "貪食(マナ+2・体力+3)⇄拒食(このターン防御+1・被ダメ-20%)が交互に変化。一巡ごとにCT+1。［即効］"
+      desc: "貪食(マナ+2・体力+3)⇄拒食(次ターン開始時まで防御+1・被ダメ-20%)が交互に変化。一巡ごとにCT+1。［即効］"
     },
     {
       id: "057", no: "057", name: "シュレーディンガーの魔法少女", category: "buff", categoryLabel: "終幕・マナ獲得",
@@ -592,7 +592,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "058", no: "058", name: "聖潔", category: "defense", categoryLabel: "デバフ解除",
       cost: 0, cd: 3, tags: [],
-      desc: "マナ+1＆自身のデバフ全解除＆1ターンマイナス効果無効。使用するたび自身の被ダメージが永続で+1。"
+      desc: "マナ+1＆自身のデバフ全解除＆次ターン開始時まで相手からのマイナス効果無効。使用するたび自身の被ダメージが永続で+1。"
     },
     {
       id: "059", no: "059", name: "エントロピー増大の法則", category: "special", categoryLabel: "自動・法則",
@@ -612,7 +612,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "062", no: "062", name: "コールオブサイレンス", category: "obstruction", categoryLabel: "静寂",
       cost: 5, cd: 3, tags: [],
-      desc: "次の1ターンの間、自分も相手も全てのスキルを発動できなくなる。"
+      desc: "次ターン開始時まで、自分も相手も全てのスキルを発動できなくなる。"
     },
     {
       id: "063", no: "063", name: "非ユークリッド幾何学", category: "obstruction", categoryLabel: "妨害スキル",
