@@ -678,14 +678,45 @@
     `;
   }
 
+  let skillInfoAction = null;
+
+  function openSkillInfoModal(def, slot, cost, lockReason, extraNote, onUseCallback) {
+    hideTooltip();
+    $("skill-info-title").textContent = `${def.no !== "初期" ? def.no + " " : ""}${def.name}`;
+    $("skill-info-meta").innerHTML = `
+      <span class="pill pill-cost">マナ:${cost}</span>
+      ${slot.cdRemaining > 0 ? `<span class="pill pill-cd">残CT:${slot.cdRemaining}</span>` : def.cd > 0 ? `<span class="pill pill-tag">CT:${def.cd}</span>` : ""}
+      ${def.tags.map((t) => `<span class="pill pill-tag">${escapeHtml(t)}</span>`).join("")}
+      ${slot.exiled ? `<span class="pill pill-exile">除外</span>` : ""}
+    `;
+    $("skill-info-desc").textContent = `${def.desc}${extraNote || ""}`;
+    const lockEl = $("skill-info-lock");
+    if (lockReason) {
+      lockEl.textContent = `⚠ ${lockReason}`;
+      lockEl.classList.remove("hidden");
+    } else {
+      lockEl.classList.add("hidden");
+    }
+    skillInfoAction = onUseCallback || null;
+    $("btn-skill-info-use").classList.toggle("hidden", !skillInfoAction);
+    $("modal-skill-info").classList.remove("hidden");
+  }
+
   function renderOpponentCardRow(container, slots) {
     container.innerHTML = "";
     const finished = viewState && viewState.phase === "finished";
     for (const sl of slots) {
+      const wrap = document.createElement("div");
+      wrap.className = "tcg-card-wrap";
       const card = document.createElement("div");
+      const infoBtn = document.createElement("button");
+      infoBtn.type = "button";
+
       if (!finished && (sl.skillId === "HIDDEN" || !sl.revealed)) {
         card.className = "tcg-card opp-card hidden-card";
         card.innerHTML = `<div class="tcg-question">?</div>`;
+        infoBtn.className = "tcg-info-btn placeholder";
+        infoBtn.textContent = "効果";
       } else {
         const def = DATA.getSkill(sl.skillId);
         card.className = `tcg-card opp-card ${sl.exiled ? "exiled-card" : ""}`;
@@ -701,14 +732,21 @@
           </div>
           ${sl.exiled ? `<div class="tcg-exile-overlay">除外</div>` : sl.cdRemaining > 0 ? `<div class="tcg-ct-overlay">${makeCooldownSvg(sl.cdRemaining)}<div class="tcg-ct-sub">${escapeHtml(def ? def.name : "")}</div></div>` : ""}
         `;
+        infoBtn.className = "tcg-info-btn";
+        infoBtn.textContent = "効果";
         if (def) {
           const ttHtml = buildSkillTooltipHtml(def, sl, costLabel, "", "");
           card.addEventListener("mouseenter", (e) => showTooltip(e, ttHtml));
           card.addEventListener("mousemove", positionTooltip);
           card.addEventListener("mouseleave", hideTooltip);
+          infoBtn.addEventListener("click", () => {
+            openSkillInfoModal(def, sl, costLabel, "", "", null);
+          });
         }
       }
-      container.appendChild(card);
+      wrap.appendChild(card);
+      wrap.appendChild(infoBtn);
+      container.appendChild(wrap);
     }
   }
 
@@ -727,6 +765,9 @@
       if (def.id === "055") extraNote = ` [現在固有確定率:${actor.goldenTrainAcc}%]`;
       if (def.id === "051") extraNote = ` [現在威力:${actor.skillDamageTaken + 3}]`;
 
+      const wrap = document.createElement("div");
+      wrap.className = "tcg-card-wrap";
+
       const card = document.createElement("button");
       card.type = "button";
       card.className = `tcg-card ${canClick ? "playable" : "disabled-card"} ${sl.exiled ? "exiled-card" : ""}`;
@@ -742,12 +783,7 @@
         ${sl.exiled ? `<div class="tcg-exile-overlay">除外</div>` : sl.cdRemaining > 0 ? `<div class="tcg-ct-overlay">${makeCooldownSvg(sl.cdRemaining)}<div class="tcg-ct-sub">${escapeHtml(def.name)}</div></div>` : ""}
       `;
 
-      const ttHtml = buildSkillTooltipHtml(def, sl, cost, !check.ok ? check.reason : "", extraNote);
-      card.addEventListener("mouseenter", (e) => showTooltip(e, ttHtml));
-      card.addEventListener("mousemove", positionTooltip);
-      card.addEventListener("mouseleave", hideTooltip);
-
-      card.addEventListener("click", () => {
+      const activateSkill = () => {
         if (!canClick) return;
         hideTooltip();
         if (def.id === "007") {
@@ -760,9 +796,25 @@
           kind: "action",
           action: { type: "skill", skillId: sl.skillId, rpText }
         });
+      };
+
+      const ttHtml = buildSkillTooltipHtml(def, sl, cost, !check.ok ? check.reason : "", extraNote);
+      card.addEventListener("mouseenter", (e) => showTooltip(e, ttHtml));
+      card.addEventListener("mousemove", positionTooltip);
+      card.addEventListener("mouseleave", hideTooltip);
+      card.addEventListener("click", activateSkill);
+
+      const infoBtn = document.createElement("button");
+      infoBtn.type = "button";
+      infoBtn.className = "tcg-info-btn";
+      infoBtn.textContent = "効果";
+      infoBtn.addEventListener("click", () => {
+        openSkillInfoModal(def, sl, cost, !check.ok ? check.reason : "", extraNote, canClick ? activateSkill : null);
       });
 
-      container.appendChild(card);
+      wrap.appendChild(card);
+      wrap.appendChild(infoBtn);
+      container.appendChild(wrap);
     }
   }
 
@@ -1075,6 +1127,22 @@
 
     $("btn-reload-cancel").addEventListener("click", () => {
       $("modal-reload").classList.add("hidden");
+    });
+
+    // Skill Info Modal (iPad / Touch)
+    const closeSkillInfo = () => {
+      $("modal-skill-info").classList.add("hidden");
+      skillInfoAction = null;
+    };
+    $("btn-skill-info-close").addEventListener("click", closeSkillInfo);
+    $("btn-skill-info-ok").addEventListener("click", closeSkillInfo);
+    $("modal-skill-info").addEventListener("click", (e) => {
+      if (e.target === $("modal-skill-info")) closeSkillInfo();
+    });
+    $("btn-skill-info-use").addEventListener("click", () => {
+      const fn = skillInfoAction;
+      closeSkillInfo();
+      if (fn) fn();
     });
 
     // Skill Codex Modal

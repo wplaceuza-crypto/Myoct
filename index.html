@@ -278,6 +278,23 @@
     <!-- Floating Card Detail Tooltip -->
     <div id="card-tooltip" class="card-tooltip hidden"></div>
 
+    <!-- Modal for Skill Effect Details (iPad / Touch friendly) -->
+    <div id="modal-skill-info" class="modal hidden">
+      <div class="modal-card panel">
+        <div class="codex-header" style="margin-bottom:8px;">
+          <h3 id="skill-info-title" style="margin:0;">スキル詳細</h3>
+          <button id="btn-skill-info-close" class="btn btn-ghost btn-sm">✕</button>
+        </div>
+        <div id="skill-info-meta" class="tt-meta" style="margin-bottom:8px;"></div>
+        <div id="skill-info-desc" class="skill-info-desc"></div>
+        <div id="skill-info-lock" class="tt-lock hidden"></div>
+        <div class="btn-row" style="margin-top:14px; justify-content:flex-end;">
+          <button id="btn-skill-info-use" class="btn btn-primary hidden">⚡ このスキルを発動</button>
+          <button id="btn-skill-info-ok" class="btn btn-secondary">閉じる</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Modal for 007 Reload target selection -->
     <div id="modal-reload" class="modal hidden">
       <div class="modal-card panel">

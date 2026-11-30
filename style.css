@@ -96,6 +96,7 @@ body {
   font-size: 0.9rem;
   cursor: pointer;
   color: #fff;
+  touch-action: manipulation;
   transition: transform 0.06s ease, background 0.15s ease, opacity 0.15s ease;
 }
 .btn:hover:not(:disabled) { transform: translateY(-1px); }
@@ -358,11 +359,51 @@ input[type="text"]:focus, textarea:focus {
   align-items: center;
 }
 
-/* Individual Tabletop Skill Card */
+/* Individual Tabletop Skill Card + Bottom Info Button */
+.tcg-card-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.tcg-info-btn {
+  width: 96px;
+  padding: 3px 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border-radius: 5px;
+  border: 1px solid #3f4866;
+  background: #1d2233;
+  color: #cbd5e1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.tcg-info-btn:hover {
+  background: #2b334d;
+  border-color: var(--primary);
+  color: #fff;
+}
+.tcg-info-btn.placeholder {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.skill-info-desc {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: #e2e8f0;
+  background: #10131c;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 12px;
+}
+
 .tcg-card {
   position: relative;
   width: 96px;
-  height: 122px;
+  height: 116px;
   background: linear-gradient(160deg, #161923 0%, #0b0d13 100%);
   border: 2px solid #3b4460;
   border-radius: 8px;
@@ -374,6 +415,7 @@ input[type="text"]:focus, textarea:focus {
   align-items: center;
   text-align: center;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   user-select: none;
   overflow: hidden;
@@ -884,9 +926,37 @@ input[type="text"]:focus, textarea:focus {
   .codex-grid { grid-template-columns: 1fr; }
 }
 
-@media (max-width: 1024px) {
-  .battle-screen { height: auto; }
+/* iPad / Tablet Landscape & Portrait Optimization (keep 3-row tabletop!) */
+@media (max-width: 1180px) {
+  .battle-screen {
+    padding: 6px 8px;
+    height: calc(100dvh - 50px);
+  }
+  .arena-board { gap: 6px; }
+  .arena-top, .arena-bottom { gap: 8px; padding: 4px 0; }
+  .card-tray { padding: 5px 7px 6px; }
+  .card-row { gap: 6px; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tcg-card { width: 80px; height: 98px; padding: 4px; flex-shrink: 0; }
+  .tcg-info-btn { width: 80px; font-size: 0.68rem; padding: 3px 0; }
+  .tcg-name { font-size: 0.72rem; }
+  .tcg-ct-svg { width: 46px; height: 46px; }
+  .arena-mid {
+    grid-template-columns: 215px 1fr 225px;
+    gap: 8px;
+  }
+  .status-card { padding: 10px; }
+  .stat-grid-vertical { font-size: 0.74rem; gap: 4px; }
+  .stat-chip { padding: 3px 5px; }
+  .action-main-btn { font-size: 0.78rem; padding: 8px 6px; }
+  .action-trait-btn { font-size: 0.76rem; padding: 7px 5px; }
+}
+
+/* Narrow Portrait Tablet / Phone */
+@media (max-width: 760px) {
+  .battle-screen { height: auto; min-height: calc(100dvh - 50px); }
   .lobby-grid, .setup-grid, .p2p-cards { grid-template-columns: 1fr; }
   .arena-mid { grid-template-columns: 1fr; }
+  .mid-center { min-height: 240px; max-height: 320px; }
   .arena-top, .arena-bottom { flex-direction: column; }
+  .codex-grid { grid-template-columns: 1fr; }
 }
