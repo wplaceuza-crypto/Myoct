@@ -73,10 +73,10 @@ window.MYOCT_ENGINE = (function () {
       attackCountSinceJudge: 0,
       lastSkillUsedId: null,
       goldenTrainAcc: 0,
-      hellGateActive: false,
+      hellGateStacks: 0,
       overheatBonus: 0,
-      accelPassive: false,
-      muramasaPassive: false,
+      accelStacks: 0,
+      muramasaStacks: 0,
       manaTimeConvertActive: false,
       delayedSkills: [],
       reloadedIds: [], // 007 リロード: already-reloaded skill IDs (cannot be chosen again)
@@ -89,8 +89,8 @@ window.MYOCT_ENGINE = (function () {
       // Buffs & Debuffs
       thisRollAtkBuff: 0,
       thisRollAccBuff: 0,
-      activeLockon: false,
-      pendingLockon: false,
+      activeLockonStacks: 0,
+      pendingLockonStacks: 0,
       activeArcherCharge: false,
       pendingArcherCharge: false,
       gunmanHitCounter: 0,
@@ -100,9 +100,9 @@ window.MYOCT_ENGINE = (function () {
       parrotDebuffs: [],
       goldRushTurns: 0,
       meditationTurns: 0,
-      nextAttackBurnsMaxHp: false,
-      dragonDescentActive: false,
-      deathSentenceTurns: 0,
+      nextAttackBurnsMaxHp: 0,
+      dragonDescentStacks: 0,
+      deathSentenceTimers: [],
       scytheActive: false,
       scytheDiscardPenalty: false,
       starWingTurns: 0,
@@ -121,8 +121,8 @@ window.MYOCT_ENGINE = (function () {
       cosmicReady: false,
       cosmicSlowStacks: 0,
       gravityTurns: 0,
-      cursedBookActive: false,
-      nextSkillNegated: false,
+      cursedBookStacks: 0,
+      nextSkillNegatedStacks: 0,
       blazingFlameBuffTurns: 0,
       blazingFlameDebuffTurns: 0,
       blindTurns: 0,
@@ -394,15 +394,18 @@ window.MYOCT_ENGINE = (function () {
       state.players[1].entropyMult = 1;
     }
 
-    // 010 龍臨 upkeep (before own roll starts: consume 3 mana)
-    if (actor.dragonDescentActive) {
-      if (actor.mana >= 3) {
-        actor.mana -= 3;
-        actor.totalManaSpent += 3;
+    // 010 龍臨 upkeep (before own roll starts: consume 3 mana per stack)
+    if (actor.dragonDescentStacks > 0) {
+      const needed = 3 * actor.dragonDescentStacks;
+      if (state.settings.verifyMode) {
+        actor.totalManaSpent += needed;
+      } else if (actor.mana >= needed) {
+        actor.mana -= needed;
+        actor.totalManaSpent += needed;
       } else {
-        const deficit = 3 - actor.mana;
+        const deficit = needed - actor.mana;
         actor.mana = 0;
-        actor.dragonDescentActive = false;
+        actor.dragonDescentStacks = 0;
         const pen = deficit * 5;
         actor.maxHp = Math.max(1, actor.maxHp - pen);
         actor.hp = Math.max(0, actor.hp - pen);
@@ -424,7 +427,7 @@ window.MYOCT_ENGINE = (function () {
     let atk = p.atk + p.thisRollAtkBuff;
     let def = p.def + (p.hellionDefActive ? 1 : 0);
     let spd = p.spd;
-    let acc = p.acc + p.thisRollAccBuff + (p.activeLockon ? 50 : 0);
+    let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50);
 
     if (p.scytheActive) {
       atk = ceil(atk * 1.2) + 1;
@@ -519,11 +522,12 @@ window.MYOCT_ENGINE = (function () {
       if (player.cosmicTurns > 0) {
         player.cosmicSlowStacks += 1;
       }
-      // 032 呪われし書
-      if (player.cursedBookActive) {
-        player.cursedBookActive = false;
-        const curseDmg = total * 3;
-        notes.push(`📕 ［呪われし書］発動！マナ獲得の3倍(${curseDmg})ダメージ！`);
+      // 032 呪われし書 (stacks!)
+      if (player.cursedBookStacks > 0) {
+        const stacks = player.cursedBookStacks;
+        player.cursedBookStacks = 0;
+        const curseDmg = total * 3 * stacks;
+        notes.push(`📕 ［呪われし書］発動！マナ獲得の${3 * stacks}倍(${curseDmg})ダメージ！`);
         applyDamage(state, player, curseDmg, { fixedDamage: true, isSkillDamage: true, isSelfSkill: false }, notes);
       }
       return total;
@@ -643,12 +647,13 @@ window.MYOCT_ENGINE = (function () {
       defender.hp = Math.max(0, defender.hp - hpDamage);
       if (isSkillDamage) defender.skillDamageTaken += hpDamage;
 
-      // 009 燃える拳
-      if (attacker && attacker.nextAttackBurnsMaxHp) {
-        attacker.nextAttackBurnsMaxHp = false;
-        defender.maxHp = Math.max(1, defender.maxHp - hpDamage);
+      // 009 燃える拳 (stacks!)
+      if (attacker && attacker.nextAttackBurnsMaxHp > 0) {
+        const burn = hpDamage * attacker.nextAttackBurnsMaxHp;
+        attacker.nextAttackBurnsMaxHp = 0;
+        defender.maxHp = Math.max(1, defender.maxHp - burn);
         if (defender.hp > defender.maxHp) defender.hp = defender.maxHp;
-        notes.push(`🔥 ［燃える拳］により${defender.name}の最大体力が ${hpDamage} 減少！`);
+        notes.push(`🔥 ［燃える拳］により${defender.name}の最大体力が ${burn} 減少！`);
       }
     }
 
@@ -767,12 +772,14 @@ window.MYOCT_ENGINE = (function () {
   }
 
   function triggerDragonFollowup(state, actor, opp, notes) {
-    if (!actor.dragonDescentActive || opp.hp <= 0) return;
+    if (actor.dragonDescentStacks <= 0 || opp.hp <= 0) return;
     const aStats = getEffectiveStats(actor);
-    const hit = resolveAttackHit(state, actor, opp, { isMelee: false, overrideAcc: 50 }, notes);
-    if (hit) {
-      notes.push(`🐉 ［龍臨］追撃！`);
-      applyDamage(state, opp, aStats.atk + 1, { isSkillDamage: true, attacker: actor }, notes);
+    for (let i = 0; i < actor.dragonDescentStacks && opp.hp > 0; i++) {
+      const hit = resolveAttackHit(state, actor, opp, { isMelee: false, overrideAcc: 50 }, notes);
+      if (hit) {
+        notes.push(`🐉 ［龍臨］追撃！`);
+        applyDamage(state, opp, aStats.atk + 1, { isSkillDamage: true, attacker: actor }, notes);
+      }
     }
   }
 
@@ -884,7 +891,7 @@ window.MYOCT_ENGINE = (function () {
         break;
       case "init_lockon":
         if (canReceiveBuff(actor)) {
-          actor.pendingLockon = true;
+          actor.pendingLockonStacks += 1;
           notes.push(`🎯 次ロル間、確定率+50%`);
         }
         break;
@@ -995,24 +1002,24 @@ window.MYOCT_ENGINE = (function () {
       case "008": {
         const r = randInt(1, 2);
         if (r === 1) {
-          actor.healBlockTurns = 4 + oh;
+          actor.healBlockTurns += 4 + oh;
           notes.push(`💀 1d2→[1] ${actor.name}に${4 + oh}ロル間「回復無効」付与！`);
         } else if (canReceiveDebuff(opp)) {
-          opp.healBlockTurns = 4 + oh;
+          opp.healBlockTurns += 4 + oh;
           notes.push(`💀 1d2→[2] ${opp.name}に${4 + oh}ロル間「回復無効」付与！`);
         }
         break;
       }
       case "009":
-        actor.nextAttackBurnsMaxHp = true;
+        actor.nextAttackBurnsMaxHp += 1;
         notes.push(`🔥 次の攻撃は与ダメージ分、相手の最大体力を削る！`);
         break;
       case "010":
-        actor.dragonDescentActive = true;
-        notes.push(`🐉 ［龍臨］発動！攻撃・スキル発動時に追撃発生（毎自ロル前マナ3消費）`);
+        actor.dragonDescentStacks += 1;
+        notes.push(`🐉 ［龍臨］発動！(×${actor.dragonDescentStacks}) 攻撃・スキル発動時に追撃発生`);
         break;
       case "011":
-        actor.deathSentenceTurns = 3 + oh;
+        actor.deathSentenceTimers.push({ turns: 3 + oh });
         notes.push(`⚖️ ［死刑宣告］！${3 + oh}ロル後に最多与ダメ回数側が確定ダメージを発動！`);
         break;
       case "012": {
@@ -1043,8 +1050,8 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "015":
-        actor.starWingTurns = 1 + oh;
-        actor.starWingPenaltyTurns = 2;
+        actor.starWingTurns += 1 + oh;
+        actor.starWingPenaltyTurns = Math.max(actor.starWingPenaltyTurns, 2);
         notes.push(`🌌 ［星を呑む翼］展開！次ターン開始時まで相手の攻撃を吸収無効化！`);
         break;
       case "016":
@@ -1057,7 +1064,7 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       case "017":
-        actor.frankensteinWatchTurns = 2 + oh;
+        actor.frankensteinWatchTurns += 2 + oh;
         notes.push(`⚡ ［フランケンシュタイン］起動！${2 + oh}ロル以内に倒されると体力30で復活！`);
         break;
       case "018":
@@ -1068,13 +1075,13 @@ window.MYOCT_ENGINE = (function () {
         break;
       case "019":
         if (canReceiveDebuff(opp)) {
-          opp.propagandaTurns = 3 + oh;
+          opp.propagandaTurns += 3 + oh;
           notes.push(`📢 ${3 + oh}ロル間、${opp.name}の速度×0.75！`);
         }
         break;
       case "020":
         if (canReceiveBuff(actor)) {
-          actor.inciteTurns = 2 + oh;
+          actor.inciteTurns += 2 + oh;
           notes.push(`🔥 ${2 + oh}ロル間、速度と攻撃力×1.3！`);
         }
         break;
@@ -1088,7 +1095,7 @@ window.MYOCT_ENGINE = (function () {
       case "023": {
         const r = randInt(1, 3);
         if (r === 3 && canReceiveBuff(actor)) {
-          actor.goldRushTurns = 3 + oh;
+          actor.goldRushTurns += 3 + oh;
           notes.push(`💰 1d3→[3] 大成功！${3 + oh}ロル間、攻撃・防御×1.3、速度×0.75！`);
         } else {
           notes.push(`💰 1d3→[${r}] 不発！`);
@@ -1103,8 +1110,8 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "025":
-        actor.lifeClingLeft = 2 + oh;
-        notes.push(`🕯️ ［生への執着］付与（自傷死時に${actor.lifeClingLeft}回まで体力5で復活）`);
+        actor.lifeClingLeft += 2 + oh;
+        notes.push(`🕯️ ［生への執着］付与（自傷死時に合計${actor.lifeClingLeft}回まで体力5で復活）`);
         break;
       case "026": {
         const g = gainMana(state, actor, 3 + oh, false, notes);
@@ -1116,8 +1123,8 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "027":
-        actor.gravityTurns = 3 + oh;
-        if (canReceiveDebuff(opp)) opp.gravityTurns = 3 + oh;
+        actor.gravityTurns += 3 + oh;
+        if (canReceiveDebuff(opp)) opp.gravityTurns += 3 + oh;
         notes.push(`🪐 ［万有引力の法則］！${3 + oh}ロル間、両者の速度が最大体力÷5分低下！`);
         break;
       case "028": {
@@ -1158,8 +1165,8 @@ window.MYOCT_ENGINE = (function () {
       }
       case "032":
         if (canReceiveDebuff(opp)) {
-          opp.cursedBookActive = true;
-          notes.push(`📕 ${opp.name}に［呪われし書］を付与！`);
+          opp.cursedBookStacks += 1;
+          notes.push(`📕 ${opp.name}に［呪われし書］を付与！(×${opp.cursedBookStacks})`);
         }
         break;
       case "033":
@@ -1167,7 +1174,7 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`💎 以降の獲得マナ毎回+${1 + oh}！`);
         break;
       case "034":
-        actor.meditationTurns = 2 + oh;
+        actor.meditationTurns += 2 + oh;
         notes.push(`🧘 瞑想開始！${2 + oh}ロル間速度1、終了後にランダムな［除去］スキル2つ発動！`);
         break;
       case "035":
@@ -1177,8 +1184,8 @@ window.MYOCT_ENGINE = (function () {
       case "036": {
         const res = dealSkillAttack(4, 1, { isMelee: true });
         if (res.totalAfter > 0 && canReceiveDebuff(opp)) {
-          opp.nextSkillNegated = true;
-          notes.push(`🗡️ ${opp.name}の次に発動するスキルを無効化状態にした！`);
+          opp.nextSkillNegatedStacks += 1;
+          notes.push(`🗡️ ${opp.name}の次に発動するスキルを無効化状態にした！(×${opp.nextSkillNegatedStacks})`);
         }
         break;
       }
@@ -1214,7 +1221,7 @@ window.MYOCT_ENGINE = (function () {
       case "040":
         dealSkillAttack(1, 1, { isMelee: false });
         if (canReceiveDebuff(opp)) {
-          opp.blindTurns = 2 + oh;
+          opp.blindTurns += 2 + oh;
           notes.push(`🌑 ${opp.name}は${2 + oh}ロル間、通常攻撃不可＆確定率-40%！`);
         }
         break;
@@ -1262,8 +1269,8 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "046":
-        actor.accelPassive = true;
-        notes.push(`💨 以降、［即効］スキル発動ごとに速度+3！`);
+        actor.accelStacks += 1;
+        notes.push(`💨 以降、［即効］スキル発動ごとに速度+${3 * actor.accelStacks}！(×${actor.accelStacks})`);
         break;
       case "047":
         for (let k = 0; k < 4 && actor.hp > 0; k++) {
@@ -1273,8 +1280,8 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`🔥 オーバーヒート！以降、自分が持っているスキルの数字がすべて+1！`);
         break;
       case "048":
-        actor.muramasaPassive = true;
-        notes.push(`⚔️ ムラマサ起動！以降［除去］発動ごとに自傷3＆攻撃力+1！`);
+        actor.muramasaStacks += 1;
+        notes.push(`⚔️ ムラマサ起動！(×${actor.muramasaStacks}) 以降［除去］発動ごとに自傷${3 * actor.muramasaStacks}＆攻撃力+${actor.muramasaStacks}！`);
         break;
       case "049":
         dealSkillAttack(7 + aStats.atk, 1, { isMelee: true, overrideAcc: clamp(aStats.acc + 40, 0, 100) });
@@ -1331,7 +1338,7 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`✨ 魔法少女降臨！マナ+${20 + oh}！`);
         if (already11) {
           gainMana(state, opp, -(10 + oh), true, notes);
-          opp.activeLockon = false;
+          opp.activeLockonStacks = 0;
           opp.goldRushTurns = 0;
           opp.inciteTurns = 0;
           opp.blazingFlameBuffTurns = 0;
@@ -1350,30 +1357,30 @@ window.MYOCT_ENGINE = (function () {
         actor.healBlockTurns = 0;
         actor.propagandaTurns = 0;
         actor.gravityTurns = 0;
-        actor.cursedBookActive = false;
-        actor.nextSkillNegated = false;
+        actor.cursedBookStacks = 0;
+        actor.nextSkillNegatedStacks = 0;
         actor.blazingFlameDebuffTurns = 0;
         actor.blindTurns = 0;
-        actor.purityImmuneTurns = 1;
+        actor.purityImmuneTurns += 1;
         actor.purityTakenPenalty += 1;
-        notes.push(`🕊️ 聖潔！デバフ全解除＆1ターンマイナス効果無効（被ダメ+${actor.purityTakenPenalty}）`);
+        notes.push(`🕊️ 聖潔！デバフ全解除＆次ターン開始時までマイナス効果無効（被ダメ+${actor.purityTakenPenalty}）`);
         break;
       }
       case "060":
-        actor.hellGateActive = true;
-        notes.push(`🔥 地獄門・ゴートゥヘル開門！`);
+        actor.hellGateStacks += 1;
+        notes.push(`🔥 地獄門・ゴートゥヘル開門！(×${actor.hellGateStacks})`);
         break;
       case "061":
-        actor.freeWillTurns = 3 + oh;
+        actor.freeWillTurns += 3 + oh;
         notes.push(`🛡️ ${3 + oh}ロル間、確定率デバフ無効！`);
         break;
       case "062":
-        actor.silenceTurns = 1 + oh;
-        opp.silenceTurns = 2 + oh;
+        actor.silenceTurns += 1 + oh;
+        opp.silenceTurns += 2 + oh;
         notes.push(`🔇 コールオブサイレンス！次ターン開始時まで両者スキル発動不可！`);
         break;
       case "063":
-        actor.nonEuclideanTurns = 2 + oh;
+        actor.nonEuclideanTurns += 2 + oh;
         notes.push(`📐 ${2 + oh}ロル間、攻撃スキル外れ時に確定率×1.2で再判定！`);
         break;
       default: {
@@ -1530,22 +1537,25 @@ window.MYOCT_ENGINE = (function () {
             actor.atk += 1;
             notes.push(`✨ ［神速の剣士］攻撃力+1`);
           }
-          if (actor.accelPassive) {
-            actor.spd += 3;
-            notes.push(`💨 ［加速］速度+3`);
+          if (actor.accelStacks > 0) {
+            const spdGain = 3 * actor.accelStacks;
+            actor.spd += spdGain;
+            notes.push(`💨 ［加速］速度+${spdGain}`);
           }
         }
 
         const isRemove = skillDef.tags.includes("除去");
-        if (isRemove && actor.muramasaPassive && skillDef.id !== "048") {
-          actor.atk += 1;
-          notes.push(`⚔️ ［ムラマサ］攻撃力+1＆自傷3`);
-          applyDamage(state, actor, 3, { fixedDamage: true, isSkillDamage: true, isSelfSkill: true }, notes);
+        if (isRemove && actor.muramasaStacks > 0 && skillDef.id !== "048") {
+          const mAtk = actor.muramasaStacks;
+          const mDmg = 3 * actor.muramasaStacks;
+          actor.atk += mAtk;
+          notes.push(`⚔️ ［ムラマサ］攻撃力+${mAtk}＆自傷${mDmg}`);
+          applyDamage(state, actor, mDmg, { fixedDamage: true, isSkillDamage: true, isSelfSkill: true }, notes);
         }
 
-        // 036 呪われし刃 negation
-        if (actor.nextSkillNegated) {
-          actor.nextSkillNegated = false;
+        // 036 呪われし刃 negation (stacks!)
+        if (actor.nextSkillNegatedStacks > 0) {
+          actor.nextSkillNegatedStacks -= 1;
           notes.push(`🗡️ ［呪われし刃］の呪いによりスキル効果が無効化された！`);
         } else if (actor.hp > 0) {
           executeSkillEffect(state, playerIdx, skillDef, slot, action.extraTarget, notes, false);
@@ -1652,22 +1662,28 @@ window.MYOCT_ENGINE = (function () {
       actor.delayedSkills = remaining;
     }
 
-    // 011 死刑宣告
-    if (actor.deathSentenceTurns > 0) {
-      actor.deathSentenceTurns -= 1;
-      if (actor.deathSentenceTurns === 0) {
-        const c0 = state.players[0].damageDealtCount;
-        const c1 = state.players[1].damageDealtCount;
-        if (c0 > c1) {
-          endNotes.push(`⚖️ ［死刑宣告］執行！${state.players[0].name}が${c0 * 4}の確定ダメージ！`);
-          applyDamage(state, state.players[1], c0 * 4, { isSkillDamage: true, attacker: state.players[0] }, endNotes);
-        } else if (c1 > c0) {
-          endNotes.push(`⚖️ ［死刑宣告］執行！${state.players[1].name}が${c1 * 4}の確定ダメージ！`);
-          applyDamage(state, state.players[0], c1 * 4, { isSkillDamage: true, attacker: state.players[1] }, endNotes);
+    // 011 死刑宣告 (supports multiple timers via 倍返し!)
+    if (actor.deathSentenceTimers.length > 0) {
+      const nextTimers = [];
+      for (const t of actor.deathSentenceTimers) {
+        t.turns -= 1;
+        if (t.turns <= 0) {
+          const c0 = state.players[0].damageDealtCount;
+          const c1 = state.players[1].damageDealtCount;
+          if (c0 > c1) {
+            endNotes.push(`⚖️ ［死刑宣告］執行！${state.players[0].name}が${c0 * 4}の確定ダメージ！`);
+            applyDamage(state, state.players[1], c0 * 4, { isSkillDamage: true, attacker: state.players[0] }, endNotes);
+          } else if (c1 > c0) {
+            endNotes.push(`⚖️ ［死刑宣告］執行！${state.players[1].name}が${c1 * 4}の確定ダメージ！`);
+            applyDamage(state, state.players[0], c1 * 4, { isSkillDamage: true, attacker: state.players[1] }, endNotes);
+          } else {
+            endNotes.push(`⚖️ ［死刑宣告］与ダメ回数が同数のため不発！`);
+          }
         } else {
-          endNotes.push(`⚖️ ［死刑宣告］与ダメ回数が同数のため不発！`);
+          nextTimers.push(t);
         }
       }
+      actor.deathSentenceTimers = nextTimers;
     }
 
     // 018 裁判
@@ -1745,20 +1761,22 @@ window.MYOCT_ENGINE = (function () {
       }
     }
 
-    // 060 地獄門・ゴートゥヘル
-    if (actor.hellGateActive && state.phase === "battle") {
-      if (actor.mana >= 2) {
-        actor.mana -= 2;
-        actor.totalManaSpent += 2;
-        endNotes.push(`🔥 地獄門：相手に確定1固定ダメージ`);
-        applyDamage(state, opp, 1, { fixedDamage: true, isSkillDamage: true, attacker: actor }, endNotes);
-        if (actor.mana <= 0) {
-          actor.hellGateActive = false;
+    // 060 地獄門・ゴートゥヘル (stacks!)
+    if (actor.hellGateStacks > 0 && state.phase === "battle") {
+      const cost = 2 * actor.hellGateStacks;
+      const dmg = actor.hellGateStacks;
+      if (state.settings.verifyMode || actor.mana >= cost) {
+        if (!state.settings.verifyMode) actor.mana -= cost;
+        actor.totalManaSpent += cost;
+        endNotes.push(`🔥 地獄門：相手に確定${dmg}固定ダメージ`);
+        applyDamage(state, opp, dmg, { fixedDamage: true, isSkillDamage: true, attacker: actor }, endNotes);
+        if (!state.settings.verifyMode && actor.mana <= 0) {
+          actor.hellGateStacks = 0;
           endNotes.push(`🔥 地獄門が閉じた。`);
         }
       } else {
         actor.mana = 0;
-        actor.hellGateActive = false;
+        actor.hellGateStacks = 0;
         endNotes.push(`🔥 地獄門が閉じた。`);
       }
     }
@@ -1774,8 +1792,8 @@ window.MYOCT_ENGINE = (function () {
     actor.usedBonusActionThisRoll = false;
     actor.thisRollAtkBuff = 0;
     actor.thisRollAccBuff = 0;
-    actor.activeLockon = actor.pendingLockon;
-    actor.pendingLockon = false;
+    actor.activeLockonStacks = actor.pendingLockonStacks;
+    actor.pendingLockonStacks = 0;
     actor.activeArcherCharge = actor.pendingArcherCharge;
     actor.pendingArcherCharge = false;
 

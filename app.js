@@ -402,12 +402,14 @@
     const hpPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
 
     const tags = [];
-    if (p.activeLockon) tags.push("🎯 ロックオン(+50%)");
+    if (p.activeLockonStacks > 0) tags.push(`🎯 ロックオン(+${p.activeLockonStacks * 50}%)`);
     if (p.activeArcherCharge) tags.push("🏹 弦引き(+4)");
     if (p.scytheActive) tags.push("🩸 大鎌装備中");
-    if (p.dragonDescentActive) tags.push("🐉 龍臨");
+    if (p.dragonDescentStacks > 0) tags.push(`🐉 龍臨${p.dragonDescentStacks > 1 ? "×" + p.dragonDescentStacks : ""}`);
+    if (p.muramasaStacks > 0) tags.push(`⚔️ ムラマサ×${p.muramasaStacks}`);
+    if (p.accelStacks > 0) tags.push(`💨 加速×${p.accelStacks}`);
     if (p.starWingTurns > 0) tags.push(`🌌 星を呑む翼(残${p.starWingTurns}T)`);
-    if (p.starWingStoredDmg > 0) tags.push(`🌌 吸収反撃(+${Math.ceil(p.starWingStoredDmg * 0.5)})`);
+    if (p.starWingStoredDmg > 0) tags.push(`🌌 吸収還元待機(+${Math.ceil(p.starWingStoredDmg * 0.5)})`);
     if (p.cosmicReady) tags.push("🌌 コズミック準備完了");
     else if (p.cosmicTurns > 0) tags.push(`🌌 コズミック(残${p.cosmicTurns})`);
     if (p.frankensteinActiveTurns > 0) tags.push(`⚡ 復活中(残${p.frankensteinActiveTurns})`);
@@ -426,10 +428,10 @@
     if (p.purityImmuneTurns > 0) tags.push(`🕊️ 聖潔(残${p.purityImmuneTurns})`);
     if (p.freeWillTurns > 0) tags.push(`🛡️ 自由意志(残${p.freeWillTurns})`);
     if (p.nonEuclideanTurns > 0) tags.push(`📐 非ユークリッド(残${p.nonEuclideanTurns})`);
-    if (p.hellGateActive) tags.push("🔥 地獄門");
+    if (p.hellGateStacks > 0) tags.push(`🔥 地獄門${p.hellGateStacks > 1 ? "×" + p.hellGateStacks : ""}`);
     if (p.manaTimeConvertActive) tags.push("⏳ 魔刻変換");
-    if (p.cursedBookActive) tags.push("📕 呪われし書");
-    if (p.nextSkillNegated) tags.push("🗡️ 次スキル無効");
+    if (p.cursedBookStacks > 0) tags.push(`📕 呪われし書${p.cursedBookStacks > 1 ? "×" + p.cursedBookStacks : ""}`);
+    if (p.nextSkillNegatedStacks > 0) tags.push(`🗡️ 次スキル無効×${p.nextSkillNegatedStacks}`);
     if (p.manaGainBonus > 0) tags.push(`💎 マナ+${p.manaGainBonus}`);
     if (p.healNegateStacks > 0) tags.push(`🩸 出血×${p.healNegateStacks}`);
     const statLabelMap = { atk: "攻撃力", def: "防御力", spd: "速度", acc: "確定率" };
