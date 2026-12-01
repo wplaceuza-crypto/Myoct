@@ -721,9 +721,11 @@
         infoBtn.textContent = "効果";
       } else {
         const def = DATA.getSkill(sl.skillId);
-        card.className = `tcg-card opp-card ${sl.exiled ? "exiled-card" : ""}`;
+        const artUrl = def ? `./cards/${def.id}.jpg` : "";
+        card.className = `tcg-card opp-card ${artUrl ? "has-art" : ""} ${sl.exiled ? "exiled-card" : ""}`;
         const costLabel = def ? (def.costLabel || def.cost) : 0;
         card.innerHTML = `
+          ${artUrl ? `<img class="tcg-art" src="${artUrl}" alt="${escapeHtml(def.name)}" onerror="this.parentElement.classList.remove('has-art');this.remove();" />` : ""}
           <div class="tcg-top-meta">
             <span class="tcg-no">${def ? def.no : ""}</span>
             <span class="tcg-cost">${costLabel}</span>
@@ -770,10 +772,12 @@
       const wrap = document.createElement("div");
       wrap.className = "tcg-card-wrap";
 
+      const artUrl = `./cards/${def.id}.jpg`;
       const card = document.createElement("button");
       card.type = "button";
-      card.className = `tcg-card ${canClick ? "playable" : "disabled-card"} ${sl.exiled ? "exiled-card" : ""}`;
+      card.className = `tcg-card has-art ${canClick ? "playable" : "disabled-card"} ${sl.exiled ? "exiled-card" : ""}`;
       card.innerHTML = `
+        <img class="tcg-art" src="${artUrl}" alt="${escapeHtml(def.name)}" onerror="this.parentElement.classList.remove('has-art');this.remove();" />
         <div class="tcg-top-meta">
           <span class="tcg-no">${def.no}</span>
           <span class="tcg-cost">${cost}</span>
