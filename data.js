@@ -119,7 +119,7 @@ window.MYOCT_DATA = (function () {
       atk: 8,
       def: 2,
       spd: 80,
-      acc: 25,
+      acc: 40,
       mana: 0,
       normalHits: 1,
       isRanged: false,
