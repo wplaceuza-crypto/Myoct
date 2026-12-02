@@ -623,6 +623,51 @@ window.MYOCT_DATA = (function () {
       id: "064", no: "064", name: "金のコイン", category: "special", categoryLabel: "特殊スキル",
       cost: 0, cd: 0, tags: ["自動発動"],
       desc: "戦闘前に引いた時点で自動発動。ランダムなスキルを追加で2つ獲得し、自身はデッキから削除される。"
+    },
+    {
+      id: "065", no: "065", name: "放火", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "相手の所持スキルからランダム1つに付与：発動すると相手は最大体力を5失い解除。3ターン以内に発動しなければ［除外］される。［除去］"
+    },
+    {
+      id: "066", no: "066", name: "暗号", category: "obstruction", categoryLabel: "特殊スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "自分と相手が1〜9の数を1つずつ選ぶ。一致すれば自分が25ダメージを受け、一致しなければ相手に8ダメージを与える。［除去］"
+    },
+    {
+      id: "067", no: "067", name: "氷炎の結晶", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 2, cd: 2, tags: [],
+      desc: "2マナ消費。相手に4ダメージ。ダメージを与えた場合、さらに相手の最大体力-4＆相手スキルランダム1つに1ターンCTを付与。"
+    },
+    {
+      id: "068", no: "068", name: "聖霊の灯火", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 0, cd: 3, tags: ["即効"],
+      desc: "相手に攻撃力の半分のダメージ。与えたダメージ分相手の最大体力を減らし、その分自身の最大体力を得る。［即効］"
+    },
+    {
+      id: "069", no: "069", name: "竜の再生", category: "buff", categoryLabel: "回復スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "戦闘開始時の最大体力の半分（切り上げ）に等しい最大体力を得て、同じ値だけ体力を回復する。［除去］"
+    },
+    {
+      id: "070", no: "070", name: "炎の祭壇", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "自身の最大体力を1d10失い、失った最大体力の数分だけ自身の確定率を永続で上昇させる。［除去］"
+    },
+    {
+      id: "071", no: "071", name: "再誕", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "次の1回、自身が倒された時に最大体力の半分（切り上げ）の体力を得て復活する。［除去］"
+    },
+    {
+      id: "072", no: "072", name: "リバースフォース", category: "obstruction", categoryLabel: "特殊スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "自身と相手の攻撃力と通常攻撃を入れ替える。この効果で自身の攻撃力が増加した場合、速度+10＆与ダメージ+1。［除去］"
+    },
+    {
+      id: "073", no: "073", name: "レインオブクリムゾン", category: "attack", categoryLabel: "高頻度ATK",
+      cost: "crimson", costLabel: "1(+1/回)", cd: 6, tags: ["即効"],
+      desc: "攻撃力100%のダメージ。使用後、次回の使用マナ以上あれば即CTリセット(同ターン内は使用ごとに必要マナ+1、ターン終了でリセット)。［即効］"
     }
   ];
 

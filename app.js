@@ -433,6 +433,8 @@
     if (p.cursedBookStacks > 0) tags.push(`📕 呪われし書${p.cursedBookStacks > 1 ? "×" + p.cursedBookStacks : ""}`);
     if (p.nextSkillNegatedStacks > 0) tags.push(`🗡️ 次スキル無効×${p.nextSkillNegatedStacks}`);
     if (p.manaGainBonus > 0) tags.push(`💎 マナ+${p.manaGainBonus}`);
+    if (p.rebirthStacks > 0) tags.push(`🕊️ 再誕×${p.rebirthStacks}`);
+    if (p.flatDmgBonus > 0) tags.push(`⚡ 与ダメ+${p.flatDmgBonus}`);
     if (p.healNegateStacks > 0) tags.push(`🩸 出血×${p.healNegateStacks}`);
     const statLabelMap = { atk: "攻撃力", def: "防御力", spd: "速度", acc: "確定率" };
     for (const d of p.parrotDebuffs) {
@@ -768,6 +770,7 @@
       let extraNote = "";
       if (def.id === "055") extraNote = ` [現在固有確定率:${actor.goldenTrainAcc}%]`;
       if (def.id === "051") extraNote = ` [現在威力:${actor.skillDamageTaken + 3}]`;
+      if (sl.arsonTurns > 0) extraNote += ` [🔥放火中:発動で最大体力-5 / 残${sl.arsonTurns}T未発動で除外]`;
 
       const wrap = document.createElement("div");
       wrap.className = "tcg-card-wrap";
@@ -796,6 +799,10 @@
           openReloadModal(ctrlIdx, actor);
           return;
         }
+        if (def.id === "066") {
+          openCipherModal(ctrlIdx);
+          return;
+        }
         const rpText = $("input-rp-text").value;
         $("input-rp-text").value = "";
         handleIntent(ctrlIdx, {
@@ -822,6 +829,28 @@
       wrap.appendChild(infoBtn);
       container.appendChild(wrap);
     }
+  }
+
+  function openCipherModal(ctrlIdx) {
+    const grid = $("cipher-num-grid");
+    grid.innerHTML = "";
+    for (let n = 1; n <= 9; n++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-primary mono";
+      b.textContent = String(n);
+      b.addEventListener("click", () => {
+        $("modal-cipher").classList.add("hidden");
+        const rpText = $("input-rp-text").value;
+        $("input-rp-text").value = "";
+        handleIntent(ctrlIdx, {
+          kind: "action",
+          action: { type: "skill", skillId: "066", extraTarget: n, rpText }
+        });
+      });
+      grid.appendChild(b);
+    }
+    $("modal-cipher").classList.remove("hidden");
   }
 
   function openReloadModal(ctrlIdx, actor) {
@@ -1133,6 +1162,9 @@
 
     $("btn-reload-cancel").addEventListener("click", () => {
       $("modal-reload").classList.add("hidden");
+    });
+    $("btn-cipher-cancel").addEventListener("click", () => {
+      $("modal-cipher").classList.add("hidden");
     });
 
     // Skill Info Modal (iPad / Touch)

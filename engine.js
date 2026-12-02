@@ -38,6 +38,7 @@ window.MYOCT_ENGINE = (function () {
       revealed: isInitial || skillId === "059",
       trapped: false,
       sticky: false,
+      arsonTurns: 0, // 065 放火
       devilMistTransform: skillId === "041",
       justUsedThisRoll: false,
       maxUses: def && def.maxUses ? def.maxUses : 0
@@ -57,6 +58,11 @@ window.MYOCT_ENGINE = (function () {
       turn: 0,
       hp: 38,
       maxHp: 38,
+      initialMaxHp: 38, // 069 竜の再生
+      normalAttackJobId: null, // 072 リバースフォース (swapped weapon/normal attack profile)
+      flatDmgBonus: 0, // 072 リバースフォース (+1 damage dealt)
+      rebirthStacks: 0, // 071 再誕
+      crimsonUsesThisRoll: 0, // 073 レインオブクリムゾン
       atk: 0,
       def: 0,
       spd: 100,
@@ -326,6 +332,8 @@ window.MYOCT_ENGINE = (function () {
       const job = DATA.getJob(p.jobId);
       p.hp = job.hp;
       p.maxHp = job.hp;
+      p.initialMaxHp = job.hp;
+      p.normalAttackJobId = job.id;
       p.atk = job.atk;
       p.def = job.def;
       p.spd = job.spd;
@@ -578,6 +586,14 @@ window.MYOCT_ENGINE = (function () {
       return;
     }
 
+    // 071 再誕 (next death revives with half maxHp)
+    if (p.rebirthStacks > 0) {
+      p.rebirthStacks -= 1;
+      p.hp = Math.max(1, ceil(p.maxHp * 0.5));
+      notes.push(`🕊️ ［再誕］発動！体力${p.hp}で復活！`);
+      return;
+    }
+
     // 017 フランケンシュタイン
     if (p.frankensteinWatchTurns > 0 && p.frankensteinActiveTurns === 0) {
       p.frankensteinWatchTurns = 0;
@@ -612,6 +628,7 @@ window.MYOCT_ENGINE = (function () {
     let dmg = ceil(rawDamage);
 
     if (attacker) {
+      if (attacker.flatDmgBonus > 0 && dmg > 0) dmg += attacker.flatDmgBonus;
       if (attacker.blazingFlameBuffTurns > 0) dmg = ceil(dmg * 1.2);
       if (attacker.blazingFlameDebuffTurns > 0) dmg = ceil(dmg * 0.8);
     }
@@ -793,6 +810,7 @@ window.MYOCT_ENGINE = (function () {
   function getRawSkillCost(player, skillDef) {
     if (skillDef.cost === "turns") return player.turn;
     if (skillDef.cost === "half_mana") return ceil(player.mana * 0.5);
+    if (skillDef.cost === "crimson") return 1 + player.crimsonUsesThisRoll + player.overheatBonus;
     const base = Number(skillDef.cost || 0);
     return base > 0 ? base + player.overheatBonus : 0;
   }
@@ -1383,6 +1401,97 @@ window.MYOCT_ENGINE = (function () {
         actor.nonEuclideanTurns += 2 + oh;
         notes.push(`📐 ${2 + oh}ロル間、攻撃スキル外れ時に確定率×1.2で再判定！`);
         break;
+      case "065": {
+        const cands = opp.drawnSlots.filter((s) => !s.exiled);
+        if (cands.length > 0 && canReceiveDebuff(opp)) {
+          const pick = cands[randInt(0, cands.length - 1)];
+          pick.arsonTurns = 3 + oh;
+          notes.push(`🔥 ${opp.name}の所持スキル1つに［放火］を付与！（${3 + oh}ターン以内に発動で最大体力-5、未発動なら除外）`);
+        }
+        break;
+      }
+      case "066": {
+        const myNum = clamp(Math.floor(Number(extraTarget)) || randInt(1, 9), 1, 9);
+        const oppNum = randInt(1, 9);
+        if (myNum === oppNum) {
+          notes.push(`🔢 暗号一致！（自分:[${myNum}] ＝ 相手:[${oppNum}]）`);
+          applyDamage(state, actor, 25 + oh, { isSkillDamage: true, isSelfSkill: true, attacker: opp }, notes);
+        } else {
+          notes.push(`🔢 暗号不一致！（自分:[${myNum}] ≠ 相手:[${oppNum}]）`);
+          applyDamage(state, opp, 8 + oh, { isSkillDamage: true, attacker: actor }, notes);
+        }
+        break;
+      }
+      case "067": {
+        const res = dealSkillAttack(4, 1, { isMelee: false });
+        if (res.totalAfter > 0 && canReceiveDebuff(opp)) {
+          const lost = 4 + oh;
+          opp.maxHp = Math.max(1, opp.maxHp - lost);
+          if (opp.hp > opp.maxHp) opp.hp = opp.maxHp;
+          const oppSlots = [...opp.initialSlots, ...opp.drawnSlots].filter((s) => !s.exiled);
+          if (oppSlots.length > 0) {
+            const pick = oppSlots[randInt(0, oppSlots.length - 1)];
+            pick.cdRemaining = Math.max(pick.cdRemaining, 1 + oh);
+          }
+          notes.push(`❄️🔥 ${opp.name}の最大体力-${lost}＆ランダムなスキル1つにCT${1 + oh}付与！`);
+        }
+        break;
+      }
+      case "068": {
+        const halfAtk = ceil(aStats.atk * 0.5);
+        const res = dealSkillAttack(halfAtk, 1, { isMelee: false });
+        if (res.totalHp > 0 && canReceiveDebuff(opp)) {
+          const stolen = Math.min(opp.maxHp - 1, res.totalHp);
+          if (stolen > 0) {
+            opp.maxHp -= stolen;
+            if (opp.hp > opp.maxHp) opp.hp = opp.maxHp;
+            actor.maxHp += stolen;
+            notes.push(`🕯️ ${opp.name}の最大体力を${stolen}奪い、${actor.name}の最大体力+${stolen}！`);
+          }
+        }
+        break;
+      }
+      case "069": {
+        const gain = ceil(actor.initialMaxHp * 0.5) + oh;
+        actor.maxHp += gain;
+        notes.push(`🐉 最大体力+${gain}（現在最大体力:${actor.maxHp}）`);
+        healPlayer(actor, gain, notes);
+        break;
+      }
+      case "070": {
+        const r = randInt(1, 10);
+        const lost = Math.min(actor.maxHp - 1, r);
+        actor.maxHp -= lost;
+        if (actor.hp > actor.maxHp) actor.hp = actor.maxHp;
+        actor.acc += lost;
+        notes.push(`🔥 炎の祭壇 1d10→[${r}]！最大体力-${lost}、確定率+${lost}%！`);
+        break;
+      }
+      case "071":
+        actor.rebirthStacks += 1;
+        notes.push(`🕊️ ［再誕］付与！（次の死亡時に最大体力の半分で復活）`);
+        break;
+      case "072": {
+        const oldMyAtk = actor.atk;
+        const oldOppAtk = opp.atk;
+        actor.atk = oldOppAtk;
+        opp.atk = oldMyAtk;
+        const tmpJob = actor.normalAttackJobId || actor.jobId;
+        actor.normalAttackJobId = opp.normalAttackJobId || opp.jobId;
+        opp.normalAttackJobId = tmpJob;
+        notes.push(`🔄 攻撃力と通常攻撃を入れ替えた！（${actor.name}:${oldMyAtk}→${actor.atk} / ${opp.name}:${oldOppAtk}→${opp.atk}）`);
+        if (actor.atk > oldMyAtk) {
+          actor.spd += 10 + oh;
+          actor.flatDmgBonus += 1 + oh;
+          notes.push(`⚡ 攻撃力増加ボーナス！速度+${10 + oh}＆与ダメージ+${1 + oh}！`);
+        }
+        break;
+      }
+      case "073": {
+        dealSkillAttack(aStats.atk, 1, { isMelee: false });
+        actor.crimsonUsesThisRoll += 1;
+        break;
+      }
       default: {
         const ce = skillDef.customEffect;
         if (ce) {
@@ -1414,7 +1523,7 @@ window.MYOCT_ENGINE = (function () {
 
     const actor = state.players[playerIdx];
     const opp = state.players[1 - playerIdx];
-    const job = DATA.getJob(actor.jobId);
+    const job = DATA.getJob(actor.normalAttackJobId || actor.jobId);
     const rpText = (action.rpText || "").trim();
     const notes = [];
     let endRollAfter = true;
@@ -1531,6 +1640,15 @@ window.MYOCT_ENGINE = (function () {
           }
         }
 
+        // 065 放火
+        if (slot.arsonTurns > 0) {
+          slot.arsonTurns = 0;
+          const burnMax = 5;
+          actor.maxHp = Math.max(1, actor.maxHp - burnMax);
+          if (actor.hp > actor.maxHp) actor.hp = actor.maxHp;
+          notes.push(`🔥 ［放火］発動！最大体力を ${burnMax} 失った（最大体力:${actor.maxHp}）`);
+        }
+
         const isInstant = skillDef.tags.includes("即効");
         if (isInstant) {
           if (actor.jobId === "sword_saint") {
@@ -1563,9 +1681,22 @@ window.MYOCT_ENGINE = (function () {
           if (skillDef.id !== "010") triggerDragonFollowup(state, actor, opp, notes);
         }
 
-        // Cooldown (056 increases CT per cycle; 047 Overheat adds +1 to CT)
+        // Cooldown (056 increases CT per cycle; 047 Overheat adds +1 to CT; 073 resets CT if enough mana for next cast)
         const baseCd = skillDef.id === "056" ? skillDef.cd + actor.heavenHellCycles : skillDef.cd;
-        if (baseCd > 0) slot.cdRemaining = baseCd + actor.overheatBonus;
+        let crimsonReset = false;
+        if (skillDef.id === "073") {
+          const nextCost = 1 + actor.crimsonUsesThisRoll + actor.overheatBonus;
+          const canChainVerify = state.settings.verifyMode && actor.crimsonUsesThisRoll < 10;
+          if (canChainVerify || (!state.settings.verifyMode && actor.mana >= nextCost)) {
+            slot.cdRemaining = 0;
+            crimsonReset = true;
+            notes.push(`☄️ マナが残っているため［レインオブクリムゾン］のCT即リセット！（次回必要マナ:${nextCost}）`);
+          } else {
+            slot.cdRemaining = baseCd + actor.overheatBonus;
+          }
+        } else if (baseCd > 0) {
+          slot.cdRemaining = baseCd + actor.overheatBonus;
+        }
 
         // ［除去］ or maxUses (047 Overheat adds +1 to maxUses)
         if (isRemove) {
@@ -1583,9 +1714,9 @@ window.MYOCT_ENGINE = (function () {
           notes.push(`🌫️ ［悪魔の霧］によりスロットが「${next.no} ${next.name}」に変化！`);
         }
 
-        if (isInstant && !actor.usedBonusActionThisRoll && actor.hp > 0 && opp.hp > 0) {
+        if (isInstant && (crimsonReset || !actor.usedBonusActionThisRoll) && actor.hp > 0 && opp.hp > 0) {
           actor.bonusActionAvailable = true;
-          actor.usedBonusActionThisRoll = true;
+          if (!crimsonReset) actor.usedBonusActionThisRoll = true;
           endRollAfter = false;
         }
       }
@@ -1638,10 +1769,19 @@ window.MYOCT_ENGINE = (function () {
       }
     }
 
-    // Cooldown tick
+    // Cooldown tick & 065 放火 countdown
     for (const sl of [...actor.initialSlots, ...actor.drawnSlots]) {
       if (sl.justUsedThisRoll) sl.justUsedThisRoll = false;
       else if (sl.cdRemaining > 0) sl.cdRemaining -= 1;
+
+      if (sl.arsonTurns > 0 && !sl.exiled) {
+        sl.arsonTurns -= 1;
+        if (sl.arsonTurns === 0) {
+          sl.exiled = true;
+          const aDef = DATA.getSkill(sl.skillId);
+          endNotes.push(`🔥 ［放火］により「${aDef ? aDef.name : sl.skillId}」が燃え尽きて［除外］された！`);
+        }
+      }
     }
 
     // 021 魔刻変換 delayed skills
@@ -1792,6 +1932,7 @@ window.MYOCT_ENGINE = (function () {
     actor.usedBonusActionThisRoll = false;
     actor.thisRollAtkBuff = 0;
     actor.thisRollAccBuff = 0;
+    actor.crimsonUsesThisRoll = 0;
     actor.activeLockonStacks = actor.pendingLockonStacks;
     actor.pendingLockonStacks = 0;
     actor.activeArcherCharge = actor.pendingArcherCharge;

@@ -295,6 +295,16 @@
       </div>
     </div>
 
+    <!-- Modal for 066 Cipher (1-9 number picker) -->
+    <div id="modal-cipher" class="modal hidden">
+      <div class="modal-card panel">
+        <h3>🔢 066 暗号 — 数字を1つ選択</h3>
+        <p class="muted small">1〜9から1つ選びます。相手と一致すると自分が25ダメージ、不一致なら相手に8ダメージ！</p>
+        <div id="cipher-num-grid" style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px;"></div>
+        <button id="btn-cipher-cancel" class="btn btn-ghost full" style="margin-top:10px;">キャンセル</button>
+      </div>
+    </div>
+
     <!-- Modal for 007 Reload target selection -->
     <div id="modal-reload" class="modal hidden">
       <div class="modal-card panel">
@@ -349,7 +359,7 @@
         <div class="codex-controls">
           <div class="btn-row">
             <button id="codex-tab-all" class="btn btn-sm btn-primary">すべて</button>
-            <button id="codex-tab-numbered" class="btn btn-sm btn-secondary">番号付き (001-064)</button>
+            <button id="codex-tab-numbered" class="btn btn-sm btn-secondary">番号付き (001-073)</button>
             <button id="codex-tab-initial" class="btn btn-sm btn-secondary">初期スキル (10)</button>
           </div>
           <input id="codex-search" type="text" placeholder="🔍 番号・スキル名・タグ・効果で検索..." />
