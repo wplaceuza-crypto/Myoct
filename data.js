@@ -491,8 +491,8 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "038", no: "038", name: "煌天を穿つ烈火", category: "buff", categoryLabel: "妨害・自己強化",
-      cost: 4, cd: 0, tags: ["除去"],
-      desc: "6ターン経過後に発動可。体力6回復＆次ロル終了まで速度+30%・与ダメ+20%。相手に1ロル速度-30%・与ダメ-20%＆マナ-3。［除去］"
+      cost: 4, cd: 3, tags: [],
+      desc: "6ターン経過後に発動可。体力6回復＆次ロル終了まで速度+30%・与ダメ+20%。相手に1ロル速度-30%・与ダメ-20%＆マナ-3。"
     },
     {
       id: "039", no: "039", name: "浄化の手", category: "obstruction", categoryLabel: "妨害スキル",
