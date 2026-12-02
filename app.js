@@ -405,6 +405,9 @@
     if (p.activeLockonStacks > 0) tags.push(`🎯 ロックオン(+${p.activeLockonStacks * 50}%)`);
     if (p.activeArcherCharge) tags.push("🏹 弦引き(+4)");
     if (p.scytheActive) tags.push("🩸 大鎌装備中");
+    if (p.phantomTwinActive) tags.push("⚔️ 双剣装備中");
+    if (p.thousandWingsTurns > 0) tags.push(`🪶 千星を漕ぐ翼(速度+${p.thousandWingsSpd})`);
+    if (p.extraTurnQueued > 0) tags.push(`⏳ 追加ターン×${p.extraTurnQueued}`);
     if (p.dragonDescentStacks > 0) tags.push(`🐉 龍臨${p.dragonDescentStacks > 1 ? "×" + p.dragonDescentStacks : ""}`);
     if (p.muramasaStacks > 0) tags.push(`⚔️ ムラマサ×${p.muramasaStacks}`);
     if (p.accelStacks > 0) tags.push(`💨 加速×${p.accelStacks}`);

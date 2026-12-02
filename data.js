@@ -181,6 +181,24 @@ window.MYOCT_DATA = (function () {
       passiveName: "神速の剣士",
       passiveDesc: "［即効］を持つスキルを発動する度に、自身の攻撃力が永続で +1 上昇する。",
       initialSkills: ["init_godspeed", "init_crossslash"]
+    },
+    {
+      id: "summoner",
+      name: "サモナー",
+      weapon: "鞭",
+      icon: "🦁",
+      hp: 35,
+      atk: 6,
+      def: 1,
+      spd: 100,
+      acc: 30,
+      mana: 3,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "ペット召喚",
+      passiveDesc: "毎ターン終了時、ペットが［攻撃力50%］の威力の攻撃をしてくれる！（かわいい猫ちゃん？いいや、ライオンだよ！ガオー！）",
+      initialSkills: ["init_bite", "init_guard"]
     }
   ];
 
@@ -204,9 +222,9 @@ window.MYOCT_DATA = (function () {
       category: "buff",
       categoryLabel: "強化スキル",
       cost: 0,
-      cd: 2,
+      cd: 3,
       tags: [],
-      desc: "次のロールの間、自身の確定率を+50%上昇させる。"
+      desc: "次の一回の攻撃の確定率を+50%上昇させる。"
     },
     {
       id: "init_harden",
@@ -226,7 +244,7 @@ window.MYOCT_DATA = (function () {
       category: "buff",
       categoryLabel: "強化スキル",
       cost: 0,
-      cd: 0,
+      cd: 1,
       tags: [],
       desc: "マナを3得る。"
     },
@@ -299,6 +317,18 @@ window.MYOCT_DATA = (function () {
       tags: [],
       isMelee: true,
       desc: "相手が前ロール時に攻撃していなかった時のみ発動可能。攻撃力+3のダメージを与える。"
+    },
+    {
+      id: "init_bite",
+      no: "初期",
+      name: "いけー！噛みつき！",
+      category: "attack",
+      categoryLabel: "攻撃スキル",
+      cost: 0,
+      cd: 3,
+      tags: ["即効"],
+      isMelee: true,
+      desc: "ペットが即座に1回攻撃（攻撃力50%のダメージ）する！［即効］"
     }
   ];
 
@@ -412,7 +442,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "022", no: "022", name: "天上天下開闢斬", category: "attack", categoryLabel: "刺突・貫通",
       cost: 0, cd: 4, tags: [], isMelee: true,
-      desc: "攻撃力×100%の物理ダメージ。防御力・シールド・ダメージ無効/軽減を全て貫通する。"
+      desc: "確定率+30%。攻撃力×100%の物理ダメージ。防御力・シールド・ダメージ無効/軽減を全て貫通する。"
     },
     {
       id: "023", no: "023", name: "ゴールドラッシュ", category: "buff", categoryLabel: "強化スキル",
@@ -482,16 +512,16 @@ window.MYOCT_DATA = (function () {
     {
       id: "036", no: "036", name: "呪われし刃", category: "obstruction", categoryLabel: "妨害スキル",
       cost: 0, cd: 4, tags: [], isMelee: true,
-      desc: "相手に4ダメージを与える。命中した場合、相手が次に発動するスキルの効果を無効化する。"
+      desc: "確定率+30%。相手に4ダメージを与える。命中した場合、相手が次に発動するスキルの効果を無効化する。"
     },
     {
       id: "037", no: "037", name: "ハイゼンベルクのサイコロ", category: "special", categoryLabel: "特殊スキル",
       cost: 2, cd: 2, tags: [],
-      desc: "1d100を振り、出た番号（001〜064）のスキルの効果を発動する（存在しない番号なら不発）。"
+      desc: "1d100を振り、出た番号のスキルの効果を発動する（存在しない番号なら不発）。"
     },
     {
       id: "038", no: "038", name: "煌天を穿つ烈火", category: "buff", categoryLabel: "妨害・自己強化",
-      cost: 4, cd: 3, tags: [],
+      cost: 5, cd: 4, tags: [],
       desc: "6ターン経過後に発動可。体力6回復＆次ロル終了まで速度+30%・与ダメ+20%。相手に1ロル速度-30%・与ダメ-20%＆マナ-3。"
     },
     {
@@ -587,7 +617,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "057", no: "057", name: "シュレーディンガーの魔法少女", category: "buff", categoryLabel: "終幕・マナ獲得",
       cost: 0, cd: 0, tags: ["即効", "除去"],
-      desc: "10ターン経過後に発動可。マナ+20。既にマナ11以上なら相手マナ-10＆相手バフ解除＆相手全スキルCT+1。［即効］［除去］"
+      desc: "10ターン経過後に発動可。マナ+20。既にマナ11以上なら相手マナ全消却＆相手のバフ・特殊状態を全解除＆相手全スキルにCT2付与。［即効］［除去］"
     },
     {
       id: "058", no: "058", name: "聖潔", category: "defense", categoryLabel: "デバフ解除",
@@ -668,6 +698,31 @@ window.MYOCT_DATA = (function () {
       id: "073", no: "073", name: "レインオブクリムゾン", category: "attack", categoryLabel: "高頻度ATK",
       cost: "crimson", costLabel: "1(+1/回)", cd: 6, tags: ["即効"],
       desc: "攻撃力100%のダメージ。使用後、次回の使用マナ以上あれば即CTリセット(同ターン内は使用ごとに必要マナ+1、ターン終了でリセット)。［即効］"
+    },
+    {
+      id: "074", no: "074", name: "ブラッドレター", category: "attack", categoryLabel: "高威力ATK",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "相手に10ダメージを与える。相手の体力が最大体力の20%以下なら確定率100%になる。［除去］"
+    },
+    {
+      id: "075", no: "075", name: "ブレイク", category: "obstruction", categoryLabel: "妨害・高命中ATK",
+      cost: 5, cd: 5, tags: [], maxUses: 3,
+      desc: "相手の特殊状態を1つ解除。3回目は［ワールドブレイク］に進化し全バフ・特殊状態を解除して「解除数×攻撃力100%」ダメージ（3回使用で［除外］）。"
+    },
+    {
+      id: "076a", no: "076", name: "崩壊-Ω", category: "special", categoryLabel: "終幕",
+      cost: 7, cd: 0, tags: ["即効", "除去"],
+      desc: "このターンが終了した時、即座に追加ターンを1回得る。［即効］［除去］"
+    },
+    {
+      id: "076b", no: "076", name: "ファントム・ツイン", category: "attack", categoryLabel: "多段階ATK・武装",
+      cost: 0, cd: 4, tags: [], isMelee: true,
+      desc: "［双剣］を装備し基礎攻撃力6・通常攻撃2回攻撃になる(毎ターンマナ-1)。再使用時は攻撃力150%ダメージ＋通常攻撃をさらに発動。"
+    },
+    {
+      id: "077", no: "077", name: "千星を漕ぐ翼", category: "attack", categoryLabel: "高威力ATK・速攻",
+      cost: 2, cd: 3, tags: [],
+      desc: "次ターン終了時まで速度+80(毎ターン上昇値-10、被弾で消失)。次の自ターンの通常攻撃は「攻撃力100%+速度5%」のダメージ。"
     }
   ];
 

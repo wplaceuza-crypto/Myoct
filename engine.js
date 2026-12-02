@@ -63,6 +63,11 @@ window.MYOCT_ENGINE = (function () {
       flatDmgBonus: 0, // 072 リバースフォース (+1 damage dealt)
       rebirthStacks: 0, // 071 再誕
       crimsonUsesThisRoll: 0, // 073 レインオブクリムゾン
+      extraTurnQueued: 0, // 076a 崩壊-Ω
+      phantomTwinActive: false, // 076b ファントム・ツイン
+      thousandWingsTurns: 0, // 077 千星を漕ぐ翼
+      thousandWingsSpd: 0,
+      thousandWingsAtkReady: false,
       atk: 0,
       def: 0,
       spd: 100,
@@ -442,6 +447,9 @@ window.MYOCT_ENGINE = (function () {
       spd += 25;
       acc += 25;
     }
+    if (p.thousandWingsTurns > 0 && p.thousandWingsSpd > 0) {
+      spd += p.thousandWingsSpd;
+    }
 
     if (!ignoreDebuffs) {
       if (p.warriorDefDebuffTurns > 0) def -= 6;
@@ -672,6 +680,14 @@ window.MYOCT_ENGINE = (function () {
         if (defender.hp > defender.maxHp) defender.hp = defender.maxHp;
         notes.push(`🔥 ［燃える拳］により${defender.name}の最大体力が ${burn} 減少！`);
       }
+
+      // 077 千星を漕ぐ翼: lost on taking damage
+      if (!isSelfSkill && defender.thousandWingsTurns > 0) {
+        defender.thousandWingsTurns = 0;
+        defender.thousandWingsSpd = 0;
+        defender.thousandWingsAtkReady = false;
+        notes.push(`🪶 被弾により${defender.name}の［千星を漕ぐ翼］が消失！`);
+      }
     }
 
     if (shieldAbsorbed > 0 && hpDamage > 0) {
@@ -709,6 +725,10 @@ window.MYOCT_ENGINE = (function () {
     if (guaranteed100) return true;
 
     const finalAcc = calcFinalAccuracy(attacker, defender, overrideAcc);
+    // ロックオン: 次の一回の攻撃の確定率+50% → 攻撃判定時に消費
+    if (attacker.activeLockonStacks > 0) {
+      attacker.activeLockonStacks = 0;
+    }
     const roll = randInt(1, 100);
     const aStats = getEffectiveStats(attacker);
     const dStats = getEffectiveStats(defender);
@@ -786,6 +806,57 @@ window.MYOCT_ENGINE = (function () {
     const aStats = getEffectiveStats(attacker);
     const dStats = getEffectiveStats(defender);
     return Math.max(0, ceil((aStats.spd - dStats.spd) / 10));
+  }
+
+  function clearSpecialStates(target, maxToClear = Infinity, resetStatBuffs = false) {
+    let cleared = 0;
+    const checks = [
+      () => { if (target.activeLockonStacks > 0 || target.pendingLockonStacks > 0) { target.activeLockonStacks = 0; target.pendingLockonStacks = 0; return true; } return false; },
+      () => { if (target.activeArcherCharge || target.pendingArcherCharge) { target.activeArcherCharge = false; target.pendingArcherCharge = false; return true; } return false; },
+      () => { if (target.scytheActive) { target.scytheActive = false; return true; } return false; },
+      () => { if (target.phantomTwinActive) { target.phantomTwinActive = false; return true; } return false; },
+      () => { if (target.thousandWingsTurns > 0) { target.thousandWingsTurns = 0; target.thousandWingsSpd = 0; target.thousandWingsAtkReady = false; return true; } return false; },
+      () => { if (target.dragonDescentStacks > 0) { target.dragonDescentStacks = 0; return true; } return false; },
+      () => { if (target.starWingTurns > 0 || target.starWingStoredDmg > 0) { target.starWingTurns = 0; target.starWingStoredDmg = 0; return true; } return false; },
+      () => { if (target.cosmicTurns > 0 || target.cosmicReady) { target.cosmicTurns = 0; target.cosmicReady = false; target.cosmicSlowStacks = 0; return true; } return false; },
+      () => { if (target.frankensteinWatchTurns > 0 || target.frankensteinActiveTurns > 0) { target.frankensteinWatchTurns = 0; target.frankensteinActiveTurns = 0; return true; } return false; },
+      () => { if (target.goldRushTurns > 0) { target.goldRushTurns = 0; return true; } return false; },
+      () => { if (target.inciteTurns > 0) { target.inciteTurns = 0; return true; } return false; },
+      () => { if (target.blazingFlameBuffTurns > 0) { target.blazingFlameBuffTurns = 0; return true; } return false; },
+      () => { if (target.meditationTurns > 0) { target.meditationTurns = 0; return true; } return false; },
+      () => { if (target.purityImmuneTurns > 0) { target.purityImmuneTurns = 0; return true; } return false; },
+      () => { if (target.freeWillTurns > 0) { target.freeWillTurns = 0; return true; } return false; },
+      () => { if (target.nonEuclideanTurns > 0) { target.nonEuclideanTurns = 0; return true; } return false; },
+      () => { if (target.hellGateStacks > 0) { target.hellGateStacks = 0; return true; } return false; },
+      () => { if (target.hellionDefActive) { target.hellionDefActive = false; return true; } return false; },
+      () => { if (target.manaTimeConvertActive) { target.manaTimeConvertActive = false; target.delayedSkills = []; return true; } return false; },
+      () => { if (target.rebirthStacks > 0) { target.rebirthStacks = 0; return true; } return false; },
+      () => { if (target.lifeClingLeft > 0) { target.lifeClingLeft = 0; return true; } return false; },
+      () => { if (target.muramasaStacks > 0) { target.muramasaStacks = 0; return true; } return false; },
+      () => { if (target.accelStacks > 0) { target.accelStacks = 0; return true; } return false; },
+      () => { if (target.manaGainBonus > 0) { target.manaGainBonus = 0; return true; } return false; },
+      () => { if (target.nextManaBonus > 0) { target.nextManaBonus = 0; return true; } return false; },
+      () => { if (target.overheatBonus > 0) { target.overheatBonus = 0; return true; } return false; },
+      () => { if (target.extraTurnQueued > 0) { target.extraTurnQueued = 0; return true; } return false; },
+      () => { if (target.nextAttackBurnsMaxHp > 0) { target.nextAttackBurnsMaxHp = 0; return true; } return false; }
+    ];
+
+    for (const fn of checks) {
+      if (cleared >= maxToClear) break;
+      if (fn()) cleared++;
+    }
+
+    if (resetStatBuffs) {
+      const baseJob = DATA.getJob(target.jobId);
+      if (target.thisRollAtkBuff > 0) { target.thisRollAtkBuff = 0; cleared++; }
+      if (target.thisRollAccBuff > 0) { target.thisRollAccBuff = 0; cleared++; }
+      if (target.flatDmgBonus > 0) { target.flatDmgBonus = 0; cleared++; }
+      if (target.atk > baseJob.atk) { target.atk = baseJob.atk; cleared++; }
+      if (target.def > baseJob.def) { target.def = baseJob.def; cleared++; }
+      if (target.spd > baseJob.spd) { target.spd = baseJob.spd; cleared++; }
+      if (target.acc > baseJob.acc) { target.acc = baseJob.acc; cleared++; }
+    }
+    return cleared;
   }
 
   function triggerDragonFollowup(state, actor, opp, notes) {
@@ -909,8 +980,8 @@ window.MYOCT_ENGINE = (function () {
         break;
       case "init_lockon":
         if (canReceiveBuff(actor)) {
-          actor.pendingLockonStacks += 1;
-          notes.push(`🎯 次ロル間、確定率+50%`);
+          actor.activeLockonStacks += 1;
+          notes.push(`🎯 次の一回の攻撃の確定率+50%`);
         }
         break;
       case "init_harden":
@@ -949,6 +1020,12 @@ window.MYOCT_ENGINE = (function () {
       case "init_ambush":
         dealSkillAttack(3 + aStats.atk, 1, { isMelee: true });
         break;
+      case "init_bite": {
+        const petDmg = ceil(aStats.atk * 0.5);
+        notes.push(`🦁 ペットの噛みつき！（威力:${petDmg}）`);
+        dealSkillAttack(petDmg, 1, { isMelee: true });
+        break;
+      }
 
       // --- Numbered Skills (001 - 064) ---
       case "001": {
@@ -1108,7 +1185,7 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`⏳ ［魔刻変換］発動！以降マナ消費スキルは遅延発動(マナ0)になる！`);
         break;
       case "022":
-        dealSkillAttack(aStats.atk, 1, { isMelee: true, pierceAll: true });
+        dealSkillAttack(aStats.atk, 1, { isMelee: true, pierceAll: true, overrideAcc: clamp(aStats.acc + 30, 0, 100) });
         break;
       case "023": {
         const r = randInt(1, 3);
@@ -1200,7 +1277,7 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`🔍 ${opp.name}の所持スキルを全て公開した！`);
         break;
       case "036": {
-        const res = dealSkillAttack(4, 1, { isMelee: true });
+        const res = dealSkillAttack(4, 1, { isMelee: true, overrideAcc: clamp(aStats.acc + 30, 0, 100) });
         if (res.totalAfter > 0 && canReceiveDebuff(opp)) {
           opp.nextSkillNegatedStacks += 1;
           notes.push(`🗡️ ${opp.name}の次に発動するスキルを無効化状態にした！(×${opp.nextSkillNegatedStacks})`);
@@ -1355,15 +1432,16 @@ window.MYOCT_ENGINE = (function () {
         gainMana(state, actor, 20 + oh, false, notes);
         notes.push(`✨ 魔法少女降臨！マナ+${20 + oh}！`);
         if (already11) {
-          gainMana(state, opp, -(10 + oh), true, notes);
-          opp.activeLockonStacks = 0;
-          opp.goldRushTurns = 0;
-          opp.inciteTurns = 0;
-          opp.blazingFlameBuffTurns = 0;
-          for (const sl of [...opp.initialSlots, ...opp.drawnSlots]) {
-            sl.cdRemaining = Math.max(sl.cdRemaining, 1 + oh);
+          if (opp.jobId !== "sage") {
+            opp.mana = 0;
+          } else {
+            notes.push(`📖 ${opp.name}の［魔導書］がマナ消却を無効化！`);
           }
-          notes.push(`🌟 追加効果発動！相手マナ-${10 + oh}＆強化全解除＆相手全スキルCT${1 + oh}付与！`);
+          const cleared = clearSpecialStates(opp, Infinity, true);
+          for (const sl of [...opp.initialSlots, ...opp.drawnSlots]) {
+            sl.cdRemaining = Math.max(sl.cdRemaining, 2 + oh);
+          }
+          notes.push(`🌟 追加効果発動！相手マナ全消却＆バフ・特殊状態(${cleared}個)全解除＆相手全スキルCT${2 + oh}付与！`);
         }
         break;
       }
@@ -1492,6 +1570,53 @@ window.MYOCT_ENGINE = (function () {
         actor.crimsonUsesThisRoll += 1;
         break;
       }
+      case "074": {
+        const lowHp = opp.hp <= ceil(opp.maxHp * 0.2);
+        dealSkillAttack(10, 1, { isMelee: false, guaranteed100: lowHp });
+        break;
+      }
+      case "075": {
+        const uses = slot ? slot.uses : 1;
+        if (uses >= 3) {
+          const cleared = clearSpecialStates(opp, Infinity, true);
+          notes.push(`💥 ［ワールドブレイク］発動！相手の全バフ・特殊状態(${cleared}個)を解除！`);
+          if (cleared > 0) {
+            dealSkillAttack(cleared * aStats.atk, 1, { isMelee: false });
+          } else {
+            notes.push(`💨 解除できる状態がなかったためダメージなし！`);
+          }
+        } else {
+          const cleared = clearSpecialStates(opp, 1, false);
+          notes.push(cleared > 0 ? `🔨 ［ブレイク］相手の特殊状態を1つ解除！(${uses}/3回目)` : `🔨 解除できる特殊状態がなかった。(${uses}/3回目)`);
+        }
+        break;
+      }
+      case "076a":
+        actor.extraTurnQueued += 1;
+        notes.push(`⏳ ［崩壊-Ω］このターン終了後、即座に追加ターンを1回獲得！`);
+        break;
+      case "076b": {
+        if (!actor.phantomTwinActive) {
+          actor.phantomTwinActive = true;
+          actor.atk = 6;
+          notes.push(`⚔️ ［双剣］を装備！（基礎攻撃力6・通常攻撃2回攻撃・毎ターンマナ-1）`);
+        } else {
+          notes.push(`⚔️ ［ファントム・ツイン］連撃発動！`);
+          dealSkillAttack(ceil(aStats.atk * 1.5), 1, { isMelee: true });
+          if (opp.hp > 0) {
+            dealSkillAttack(aStats.atk, 2, { isMelee: true });
+          }
+        }
+        break;
+      }
+      case "077":
+        if (canReceiveBuff(actor)) {
+          actor.thousandWingsTurns = 2 + oh;
+          actor.thousandWingsSpd = 80;
+          actor.thousandWingsAtkReady = true;
+          notes.push(`🪶 ［千星を漕ぐ翼］速度+80！次自ターンの通常攻撃に速度5%加算！`);
+        }
+        break;
       default: {
         const ce = skillDef.customEffect;
         if (ce) {
@@ -1552,16 +1677,18 @@ window.MYOCT_ENGINE = (function () {
           if (res.totalAfterDef > 0) applyOnHitJobPassives(actor, opp, res.hpDamage, res.totalAfterDef, true, false, notes);
         }
       } else {
-        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : job.weapon}）`;
-        const hits = actor.scytheActive ? 1 : (job.normalHits || 1);
-        const isMelee = actor.scytheActive ? true : !job.isRanged;
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
+        const hits = actor.scytheActive ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
+        const isMelee = (actor.scytheActive || actor.phantomTwinActive) ? true : !job.isRanged;
+        const wingBonus = actor.thousandWingsAtkReady ? ceil(aStats.spd * 0.05) : 0;
+        if (actor.thousandWingsAtkReady) actor.thousandWingsAtkReady = false;
         let totalHp = 0;
         let totalAfter = 0;
 
         for (let h = 0; h < hits; h++) {
           const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
           if (hitOk) {
-            const extra = archerBonus + ninjaBonus;
+            const extra = archerBonus + ninjaBonus + wingBonus;
             const res = applyDamage(state, opp, aStats.atk + extra, {
               ignoreDef: job.ignoreDef || 0,
               isSkillDamage: false,
@@ -1921,6 +2048,33 @@ window.MYOCT_ENGINE = (function () {
       }
     }
 
+    // Summoner passive: Pet attacks at end of own roll (ATK 50%)
+    if (actor.jobId === "summoner" && state.phase === "battle" && actor.hp > 0 && opp.hp > 0) {
+      const aStats = getEffectiveStats(actor);
+      const petDmg = ceil(aStats.atk * 0.5);
+      const hitOk = resolveAttackHit(state, actor, opp, { isMelee: true }, endNotes);
+      if (hitOk) {
+        endNotes.push(`🦁 ペットの追撃！`);
+        applyDamage(state, opp, petDmg, { isSkillDamage: false, attacker: actor }, endNotes);
+      }
+    }
+
+    // 076b ファントム・ツイン upkeep (-1 mana per turn)
+    if (actor.phantomTwinActive && !state.settings.verifyMode) {
+      actor.mana = Math.max(0, actor.mana - 1);
+    }
+
+    // 077 千星を漕ぐ翼 decay (-10 SPD per turn, expires after next turn end)
+    if (actor.thousandWingsTurns > 0) {
+      actor.thousandWingsTurns -= 1;
+      if (actor.thousandWingsTurns === 0) {
+        actor.thousandWingsSpd = 0;
+        actor.thousandWingsAtkReady = false;
+      } else {
+        actor.thousandWingsSpd = Math.max(0, actor.thousandWingsSpd - 10);
+      }
+    }
+
     // Mana regen (+1) at end of own roll (shield now halves at start of next own turn!)
     gainMana(state, actor, 1, false, endNotes);
     actor.goldenTrainAcc = Math.min(100, actor.goldenTrainAcc + 5);
@@ -1933,8 +2087,10 @@ window.MYOCT_ENGINE = (function () {
     actor.thisRollAtkBuff = 0;
     actor.thisRollAccBuff = 0;
     actor.crimsonUsesThisRoll = 0;
-    actor.activeLockonStacks = actor.pendingLockonStacks;
-    actor.pendingLockonStacks = 0;
+    if (actor.pendingLockonStacks > 0) {
+      actor.activeLockonStacks += actor.pendingLockonStacks;
+      actor.pendingLockonStacks = 0;
+    }
     actor.activeArcherCharge = actor.pendingArcherCharge;
     actor.pendingArcherCharge = false;
 
@@ -1945,8 +2101,15 @@ window.MYOCT_ENGINE = (function () {
     }
 
     if (state.phase === "battle") {
-      state.activePlayer = 1 - playerIdx;
-      beginTurnSetup(state, state.activePlayer);
+      if (actor.extraTurnQueued > 0) {
+        actor.extraTurnQueued -= 1;
+        state.activePlayer = playerIdx;
+        addLog(state, { type: "system", text: `⏳ ［崩壊-Ω］${actor.name}は即座に追加ターンを得た！` });
+        beginTurnSetup(state, playerIdx);
+      } else {
+        state.activePlayer = 1 - playerIdx;
+        beginTurnSetup(state, state.activePlayer);
+      }
     }
   }
 
