@@ -278,10 +278,12 @@
     $("p1-ready-pill").textContent = `${p1.name}: ${p1.ready ? "準備完了！" : "準備中"}`;
     $("p1-ready-pill").className = `badge ${p1.ready ? "badge-ok" : "badge-idle"}`;
 
-    // Jobs
+    // Jobs (verifyOnly jobs are shown exclusively in Verification Mode!)
+    const isVerify = !!(viewState.settings && viewState.settings.verifyMode);
     const jobList = $("job-list");
     jobList.innerHTML = "";
     for (const job of DATA.JOBS) {
+      if (job.verifyOnly && !isVerify) continue;
       const card = document.createElement("div");
       card.className = `job-card ${p.jobId === job.id ? "selected" : ""}`;
       const initNames = job.initialSkills.map((id) => DATA.getSkill(id)?.name || id).join(" / ");
@@ -310,7 +312,6 @@
     }
 
     // Drafted Skills
-    const isVerify = !!(viewState.settings && viewState.settings.verifyMode);
     $("normal-draft-header").classList.toggle("hidden", isVerify);
     $("normal-draft-hint").classList.toggle("hidden", isVerify);
     $("verify-draft-header").classList.toggle("hidden", !isVerify);
@@ -426,6 +427,7 @@
     if (p.blazingFlameBuffTurns > 0) tags.push(`🔥 烈火強化(残${p.blazingFlameBuffTurns})`);
     if (p.blazingFlameDebuffTurns > 0) tags.push(`🔥 烈火弱体(残${p.blazingFlameDebuffTurns})`);
     if (p.blindTurns > 0) tags.push(`🌑 失明(残${p.blindTurns})`);
+    if (p.kickAccDebuffTurns > 0) tags.push(`🦵 確定率-10%(残${p.kickAccDebuffTurns})`);
     if (p.silenceTurns > 0) tags.push(`🔇 静寂(残${p.silenceTurns})`);
     if (p.healBlockTurns > 0) tags.push(`💀 回復無効(残${p.healBlockTurns})`);
     if (p.purityImmuneTurns > 0) tags.push(`🕊️ 聖潔(残${p.purityImmuneTurns})`);
@@ -981,10 +983,10 @@
         p0Name: myName,
         p1Name: "対戦相手（P2）"
       });
-      ENG.selectJob(hostAuthState, 0, "archer");
-      ENG.selectJob(hostAuthState, 1, "samurai");
+      ENG.selectJob(hostAuthState, 0, lobbyVerifyMode ? "fighter" : "archer");
+      ENG.selectJob(hostAuthState, 1, lobbyVerifyMode ? "verify_dummy" : "samurai");
       ENG.setPlayerReady(hostAuthState, 0, true, myName);
-      ENG.setPlayerReady(hostAuthState, 1, true, "対戦相手（P2）");
+      ENG.setPlayerReady(hostAuthState, 1, true, lobbyVerifyMode ? "検証用ダミー（P2）" : "対戦相手（P2）");
       broadcastState();
     });
 

@@ -68,6 +68,7 @@ window.MYOCT_ENGINE = (function () {
       thousandWingsTurns: 0, // 077 千星を漕ぐ翼
       thousandWingsSpd: 0,
       thousandWingsAtkReady: false,
+      kickAccDebuffTurns: 0, // 強蹴 (-10% ACC for 1 turn)
       atk: 0,
       def: 0,
       spd: 100,
@@ -187,6 +188,9 @@ window.MYOCT_ENGINE = (function () {
     const p = state.players[playerIdx];
     const job = DATA.getJob(jobId);
     if (!job) return { ok: false, error: "不明な役職です。" };
+    if (job.verifyOnly && !state.settings.verifyMode) {
+      return { ok: false, error: "この役職は検証モード専用です。" };
+    }
     p.jobId = job.id;
     if (p.draftSkillIds.length === 0) rollInitialDraft(state, playerIdx);
     return { ok: true };
@@ -460,6 +464,7 @@ window.MYOCT_ENGINE = (function () {
         if (d.stat === "acc" && p.freeWillTurns <= 0) acc -= d.amount;
       }
       if (p.blindTurns > 0 && p.freeWillTurns <= 0) acc -= 40;
+      if (p.kickAccDebuffTurns > 0 && p.freeWillTurns <= 0) acc -= 10;
       if (p.gravityTurns > 0) spd -= ceil(p.maxHp / 5);
       if (p.propagandaTurns > 0) spd = ceil(spd * 0.75);
       if (p.blazingFlameDebuffTurns > 0) spd = ceil(spd * 0.7);
@@ -511,6 +516,7 @@ window.MYOCT_ENGINE = (function () {
   }
 
   function calcFinalAccuracy(attacker, defender, overrideAcc = null) {
+    if (defender && defender.jobId === "verify_dummy") return 100;
     const aStats = getEffectiveStats(attacker);
     const dStats = getEffectiveStats(defender);
     const baseAcc = overrideAcc !== null ? overrideAcc : aStats.acc;
@@ -639,6 +645,14 @@ window.MYOCT_ENGINE = (function () {
       if (attacker.flatDmgBonus > 0 && dmg > 0) dmg += attacker.flatDmgBonus;
       if (attacker.blazingFlameBuffTurns > 0) dmg = ceil(dmg * 1.2);
       if (attacker.blazingFlameDebuffTurns > 0) dmg = ceil(dmg * 0.8);
+      // 格闘家 特性：渾身の一撃 (確定率%［最大40%］で1.5倍火力)
+      if (!isSelfSkill && attacker.jobId === "fighter" && dmg > 0) {
+        const critChance = Math.min(40, getEffectiveStats(attacker).acc);
+        if (randInt(1, 100) <= critChance) {
+          dmg = ceil(dmg * 1.5);
+          notes.push(`🥊 ［渾身の一撃］火力1.5倍！`);
+        }
+      }
     }
 
     if (!fixedDamage && !pierceAll) {
@@ -722,7 +736,7 @@ window.MYOCT_ENGINE = (function () {
       isAttackSkill = false
     } = opts;
 
-    if (guaranteed100) return true;
+    if (guaranteed100 || (defender && defender.jobId === "verify_dummy")) return true;
 
     const finalAcc = calcFinalAccuracy(attacker, defender, overrideAcc);
     // ロックオン: 次の一回の攻撃の確定率+50% → 攻撃判定時に消費
@@ -1024,6 +1038,22 @@ window.MYOCT_ENGINE = (function () {
         const petDmg = ceil(aStats.atk * 0.5);
         notes.push(`🦁 ペットの噛みつき！（威力:${petDmg}）`);
         dealSkillAttack(petDmg, 1, { isMelee: true });
+        break;
+      }
+      case "init_crush": {
+        const res = dealSkillAttack(aStats.atk + 2, 1, { isMelee: true });
+        if (res.totalAfter >= 10 && canReceiveDebuff(opp)) {
+          opp.def -= 1 + oh;
+          notes.push(`🥊 ［破砕撃］10ダメージ以上達成！${opp.name}の防御力が永続で-${1 + oh}！`);
+        }
+        break;
+      }
+      case "init_kick": {
+        const res = dealSkillAttack(aStats.atk + 3, 1, { isMelee: true });
+        if (res.totalAfter >= 10 && canReceiveDebuff(opp)) {
+          opp.kickAccDebuffTurns += 1 + oh;
+          notes.push(`🦵 ［強蹴］10ダメージ以上達成！${opp.name}の確定率が1ターン -10%！`);
+        }
         break;
       }
 
@@ -1591,11 +1621,11 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       }
-      case "076a":
+      case "076":
         actor.extraTurnQueued += 1;
         notes.push(`⏳ ［崩壊-Ω］このターン終了後、即座に追加ターンを1回獲得！`);
         break;
-      case "076b": {
+      case "077": {
         if (!actor.phantomTwinActive) {
           actor.phantomTwinActive = true;
           actor.atk = 6;
@@ -1609,7 +1639,7 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       }
-      case "077":
+      case "078":
         if (canReceiveBuff(actor)) {
           actor.thousandWingsTurns = 2 + oh;
           actor.thousandWingsSpd = 80;
@@ -1996,6 +2026,7 @@ window.MYOCT_ENGINE = (function () {
     if (actor.blazingFlameBuffTurns > 0) actor.blazingFlameBuffTurns -= 1;
     if (actor.blazingFlameDebuffTurns > 0) actor.blazingFlameDebuffTurns -= 1;
     if (actor.blindTurns > 0) actor.blindTurns -= 1;
+    if (actor.kickAccDebuffTurns > 0) actor.kickAccDebuffTurns -= 1;
     if (actor.freeWillTurns > 0) actor.freeWillTurns -= 1;
     if (actor.nonEuclideanTurns > 0) actor.nonEuclideanTurns -= 1;
     actor.scytheDiscardPenalty = false;

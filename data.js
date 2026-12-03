@@ -199,6 +199,43 @@ window.MYOCT_DATA = (function () {
       passiveName: "ペット召喚",
       passiveDesc: "毎ターン終了時、ペットが［攻撃力50%］の威力の攻撃をしてくれる！（かわいい猫ちゃん？いいや、ライオンだよ！ガオー！）",
       initialSkills: ["init_bite", "init_guard"]
+    },
+    {
+      id: "fighter",
+      name: "格闘家",
+      weapon: "身体",
+      icon: "🥊",
+      hp: 38,
+      atk: 6,
+      def: 0,
+      spd: 120,
+      acc: 25,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "渾身の一撃",
+      passiveDesc: "相手にダメージを与える際、自身の確定率と同じ確率（最大40%）でダメージが1.5倍（切り上げ）になる。",
+      initialSkills: ["init_crush", "init_kick"]
+    },
+    {
+      id: "verify_dummy",
+      name: "検証用ダミー",
+      weapon: "サンドバッグ",
+      icon: "🧪",
+      verifyOnly: true,
+      hp: 999999,
+      atk: 0,
+      def: 0,
+      spd: 100,
+      acc: 100,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "必中被弾（検証専用）",
+      passiveDesc: "検証モード専用役職。この職業には例外的に全ての攻撃が必中する。",
+      initialSkills: ["init_guard", "init_wisdom"]
     }
   ];
 
@@ -329,6 +366,30 @@ window.MYOCT_DATA = (function () {
       tags: ["即効"],
       isMelee: true,
       desc: "ペットが即座に1回攻撃（攻撃力50%のダメージ）する！［即効］"
+    },
+    {
+      id: "init_crush",
+      no: "初期",
+      name: "破砕撃",
+      category: "attack",
+      categoryLabel: "攻撃スキル",
+      cost: 0,
+      cd: 2,
+      tags: [],
+      isMelee: true,
+      desc: "相手に攻撃力+2のダメージを与える。このスキルで相手が10ダメージ以上受けた時、相手の防御力を永続で-1する。"
+    },
+    {
+      id: "init_kick",
+      no: "初期",
+      name: "強蹴",
+      category: "attack",
+      categoryLabel: "攻撃スキル",
+      cost: 0,
+      cd: 3,
+      tags: [],
+      isMelee: true,
+      desc: "相手に攻撃力+3のダメージを与える。このスキルで相手が10ダメージ以上受けた時、相手の確定率を1ターンの間-10%する。"
     }
   ];
 
@@ -710,17 +771,17 @@ window.MYOCT_DATA = (function () {
       desc: "相手の特殊状態を1つ解除。3回目は［ワールドブレイク］に進化し全バフ・特殊状態を解除して「解除数×攻撃力100%」ダメージ（3回使用で［除外］）。"
     },
     {
-      id: "076a", no: "076", name: "崩壊-Ω", category: "special", categoryLabel: "終幕",
+      id: "076", no: "076", name: "崩壊-Ω", category: "special", categoryLabel: "終幕",
       cost: 7, cd: 0, tags: ["即効", "除去"],
       desc: "このターンが終了した時、即座に追加ターンを1回得る。［即効］［除去］"
     },
     {
-      id: "076b", no: "076", name: "ファントム・ツイン", category: "attack", categoryLabel: "多段階ATK・武装",
+      id: "077", no: "077", name: "ファントム・ツイン", category: "attack", categoryLabel: "多段階ATK・武装",
       cost: 0, cd: 4, tags: [], isMelee: true,
       desc: "［双剣］を装備し基礎攻撃力6・通常攻撃2回攻撃になる(毎ターンマナ-1)。再使用時は攻撃力150%ダメージ＋通常攻撃をさらに発動。"
     },
     {
-      id: "077", no: "077", name: "千星を漕ぐ翼", category: "attack", categoryLabel: "高威力ATK・速攻",
+      id: "078", no: "078", name: "千星を漕ぐ翼", category: "attack", categoryLabel: "高威力ATK・速攻",
       cost: 2, cd: 3, tags: [],
       desc: "次ターン終了時まで速度+80(毎ターン上昇値-10、被弾で消失)。次の自ターンの通常攻撃は「攻撃力100%+速度5%」のダメージ。"
     }
