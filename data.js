@@ -668,7 +668,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "055", no: "055", name: "ブラッドハーレーの黄金列車", category: "attack", categoryLabel: "高威力ATK",
       cost: 6, cd: 6, tags: [], isMelee: false,
-      desc: "攻撃力の300%の物理ダメージ。固有確定率(初期0%、自身の毎ロール+5%)で命中判定を行う。"
+      desc: "攻撃力の300%の物理ダメージ。速度の影響を受けない固有確定率(初期0%、自身の毎ロール+5%)で命中判定を行う。"
     },
     {
       id: "056", no: "056", name: "ヘイヴンの貪食/ヘリオンの拒食", category: "defense", categoryLabel: "変幻・防衛",

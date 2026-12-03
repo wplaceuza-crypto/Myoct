@@ -751,6 +751,7 @@ window.MYOCT_ENGINE = (function () {
     const {
       isMelee = true,
       overrideAcc = null,
+      ignoreSpeed = false,
       guaranteed100 = false,
       pierceAll = false,
       isAttackSkill = false
@@ -758,7 +759,9 @@ window.MYOCT_ENGINE = (function () {
 
     if (guaranteed100 || (defender && defender.jobId === "verify_dummy")) return true;
 
-    const finalAcc = calcFinalAccuracy(attacker, defender, overrideAcc);
+    const finalAcc = (ignoreSpeed && overrideAcc !== null)
+      ? clamp(ceil(overrideAcc), 0, 100)
+      : calcFinalAccuracy(attacker, defender, overrideAcc);
     // ロックオン: 次の一回の攻撃の確定率+50% → 攻撃判定時に消費
     if (attacker.activeLockonStacks > 0) {
       attacker.activeLockonStacks = 0;
@@ -980,6 +983,7 @@ window.MYOCT_ENGINE = (function () {
         const hitOk = resolveAttackHit(state, actor, opp, {
           isMelee: opts.isMelee ?? !!skillDef.isMelee,
           overrideAcc: opts.overrideAcc ?? null,
+          ignoreSpeed: opts.ignoreSpeed ?? false,
           guaranteed100: opts.guaranteed100 ?? false,
           pierceAll: opts.pierceAll ?? false,
           isAttackSkill: true
@@ -1460,7 +1464,7 @@ window.MYOCT_ENGINE = (function () {
       }
       case "055": {
         const dmgVal = ceil(aStats.atk * 3);
-        dealSkillAttack(dmgVal, 1, { isMelee: false, overrideAcc: clamp(actor.goldenTrainAcc, 0, 100) });
+        dealSkillAttack(dmgVal, 1, { isMelee: false, overrideAcc: clamp(actor.goldenTrainAcc, 0, 100), ignoreSpeed: true });
         break;
       }
       case "056": {
