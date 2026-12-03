@@ -224,7 +224,7 @@ window.MYOCT_DATA = (function () {
       weapon: "サンドバッグ",
       icon: "🧪",
       verifyOnly: true,
-      hp: 999999,
+      hp: 1073741824,
       atk: 0,
       def: 0,
       spd: 100,
