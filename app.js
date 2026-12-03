@@ -113,6 +113,9 @@
       case "remove_battle_skill":
         res = ENG.removeBattleSkill(hostAuthState, intent.targetIdx ?? playerIdx, intent.slotIndex);
         break;
+      case "change_battle_job":
+        res = ENG.changeBattleJob(hostAuthState, intent.targetIdx ?? playerIdx, intent.jobId);
+        break;
       case "rematch": {
         const p0Name = hostAuthState.players[0].name;
         const p1Name = hostAuthState.players[1].name;
@@ -575,6 +578,42 @@
     if (!$("modal-verify-ct").classList.contains("hidden")) {
       renderCtEditor();
       renderBattleSkillEditor();
+      renderBattleJobEditor();
+    }
+  }
+
+  let verifyJobTarget = "self"; // "self" | "opp"
+
+  function renderBattleJobEditor() {
+    if (!viewState || !viewState.settings || !viewState.settings.verifyMode) return;
+    const ctrlIdx = getActiveControlPlayerIdx();
+    const canEditOpp = sessionMode === "local";
+    if (!canEditOpp) verifyJobTarget = "self";
+    $("btn-vjob-opp").classList.toggle("hidden", !canEditOpp);
+    $("btn-vjob-self").className = `btn btn-sm ${verifyJobTarget === "self" ? "btn-primary" : "btn-secondary"}`;
+    $("btn-vjob-opp").className = `btn btn-sm ${verifyJobTarget === "opp" ? "btn-primary" : "btn-secondary"}`;
+
+    const targetIdx = verifyJobTarget === "opp" ? 1 - ctrlIdx : ctrlIdx;
+    const targetPlayer = viewState.players[targetIdx];
+    const list = $("battle-job-picker");
+    list.innerHTML = "";
+
+    for (const job of DATA.JOBS) {
+      const row = document.createElement("div");
+      row.className = "picker-row";
+      const isCur = targetPlayer.jobId === job.id;
+      row.innerHTML = `
+        <div class="picker-info">
+          <div class="picker-name">${job.icon} ${escapeHtml(job.name)}（${escapeHtml(job.weapon)}）</div>
+          <div class="picker-desc">体力:${job.hp} 攻撃:${job.normalHits > 1 ? job.atk + "×" + job.normalHits : job.atk} 防御:${job.def} 速度:${job.spd} 確定:${job.acc}% — ${escapeHtml(job.passiveDesc)}</div>
+        </div>
+        <button type="button" class="btn btn-sm ${isCur ? "btn-ghost" : "btn-primary"}" ${isCur ? "disabled" : ""}>${isCur ? "選択中" : "変更"}</button>
+      `;
+      row.querySelector("button").addEventListener("click", () => {
+        if (isCur) return;
+        handleIntent(ctrlIdx, { kind: "change_battle_job", targetIdx, jobId: job.id });
+      });
+      list.appendChild(row);
     }
   }
 
@@ -1075,18 +1114,25 @@
     const setVerifyTab = (tab) => {
       $("btn-vtab-ct").className = `btn btn-sm ${tab === "ct" ? "btn-primary" : "btn-secondary"}`;
       $("btn-vtab-skills").className = `btn btn-sm ${tab === "skills" ? "btn-primary" : "btn-secondary"}`;
+      $("btn-vtab-jobs").className = `btn btn-sm ${tab === "jobs" ? "btn-primary" : "btn-secondary"}`;
       $("vpanel-ct").classList.toggle("hidden", tab !== "ct");
       $("vpanel-skills").classList.toggle("hidden", tab !== "skills");
+      $("vpanel-jobs").classList.toggle("hidden", tab !== "jobs");
       if (tab === "ct") renderCtEditor();
-      else renderBattleSkillEditor();
+      else if (tab === "skills") renderBattleSkillEditor();
+      else renderBattleJobEditor();
     };
     $("btn-vtab-ct").addEventListener("click", () => setVerifyTab("ct"));
     $("btn-vtab-skills").addEventListener("click", () => setVerifyTab("skills"));
+    $("btn-vtab-jobs").addEventListener("click", () => setVerifyTab("jobs"));
+    $("btn-vjob-self").addEventListener("click", () => { verifyJobTarget = "self"; renderBattleJobEditor(); });
+    $("btn-vjob-opp").addEventListener("click", () => { verifyJobTarget = "opp"; renderBattleJobEditor(); });
     $("battle-skill-search").addEventListener("input", renderBattleSkillEditor);
 
     $("btn-open-ct-modal").addEventListener("click", () => {
       renderCtEditor();
       renderBattleSkillEditor();
+      renderBattleJobEditor();
       $("modal-verify-ct").classList.remove("hidden");
     });
     $("btn-ct-close").addEventListener("click", () => $("modal-verify-ct").classList.add("hidden"));

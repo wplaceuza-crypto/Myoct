@@ -335,6 +335,26 @@ window.MYOCT_ENGINE = (function () {
     return { ok: true };
   }
 
+  function changeBattleJob(state, playerIdx, jobId) {
+    if (!state.settings.verifyMode) return { ok: false, error: "検証モードでのみ使用できます。" };
+    if (state.phase !== "battle") return { ok: false, error: "戦闘中ではありません。" };
+    const job = DATA.getJob(jobId);
+    if (!job) return { ok: false, error: "不明な役職です。" };
+    const p = state.players[playerIdx];
+    p.jobId = job.id;
+    p.normalAttackJobId = job.id;
+    p.hp = job.hp;
+    p.maxHp = job.hp;
+    p.initialMaxHp = job.hp;
+    p.atk = job.atk;
+    p.def = job.def;
+    p.spd = job.spd;
+    p.acc = job.acc;
+    p.shield = 0;
+    p.initialSlots = job.initialSkills.map((id) => createSkillSlot(id, true));
+    return { ok: true };
+  }
+
   function startBattle(state) {
     for (let i = 0; i < 2; i++) {
       const p = state.players[i];
@@ -2190,6 +2210,7 @@ window.MYOCT_ENGINE = (function () {
     unexileAll,
     addBattleSkill,
     removeBattleSkill,
+    changeBattleJob,
     performAction,
     getEffectiveStats,
     calcFinalAccuracy,

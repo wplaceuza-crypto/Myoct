@@ -325,6 +325,7 @@
         <div class="btn-row" style="margin: 8px 0;">
           <button id="btn-vtab-ct" class="btn btn-sm btn-primary">⏱ 残りCT変更</button>
           <button id="btn-vtab-skills" class="btn btn-sm btn-secondary">🃏 スキル変更・追加</button>
+          <button id="btn-vtab-jobs" class="btn btn-sm btn-secondary">🎭 役職変更</button>
         </div>
 
         <!-- Tab 1: CT Editor -->
@@ -342,6 +343,16 @@
           <div id="battle-skill-current" class="battle-skill-current-box btn-row"></div>
           <input id="battle-skill-search" type="text" placeholder="🔍 追加するスキルを検索（番号・名前・効果）..." />
           <div id="battle-skill-picker" class="ct-editor-list"></div>
+        </div>
+
+        <!-- Tab 3: Mid-Battle Job Switcher -->
+        <div id="vpanel-jobs" class="hidden" style="display:flex; flex-direction:column; flex:1; min-height:0; gap:8px;">
+          <div class="btn-row" id="vjob-target-row">
+            <span class="muted small">対象:</span>
+            <button id="btn-vjob-self" class="btn btn-sm btn-primary">自分の役職</button>
+            <button id="btn-vjob-opp" class="btn btn-sm btn-secondary">相手の役職</button>
+          </div>
+          <div id="battle-job-picker" class="ct-editor-list"></div>
         </div>
       </div>
     </div>
