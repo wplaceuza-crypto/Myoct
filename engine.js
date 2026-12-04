@@ -1377,7 +1377,7 @@ window.MYOCT_ENGINE = (function () {
         notes.push(`🔥 煌天を穿つ烈火！自身強化＆相手弱体＋マナ消却！`);
         break;
       case "039": {
-        const res = dealSkillAttack(3, 1, { isMelee: true });
+        const res = dealSkillAttack(3, 1, { isMelee: false, guaranteed100: true });
         if (res.totalAfter > 0 && canReceiveDebuff(opp)) {
           opp.def -= 1 + oh;
           notes.push(`✋ ${opp.name}の防御力が永続で-${1 + oh}！`);
