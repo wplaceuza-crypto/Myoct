@@ -5,11 +5,12 @@
   const ENG = window.MYOCT_ENGINE;
   const NET = window.MYOCT_NET;
 
-  let sessionMode = "none"; // "local" | "host" | "guest"
+  let sessionMode = "none"; // "local" | "host" | "guest" | "spectator"
   let myPlayerIdx = 0; // In local mode, switches dynamically or pinned via localViewMode
   let localSetupTab = 0;
   let localViewMode = "auto"; // "auto" | "p0" | "p1"
   let lobbyVerifyMode = false; // Lobby toggle: Normal vs Verification mode
+  let spectatorCount = 0;
 
   let hostAuthState = null; // Authoritative state (used by host & local)
   let viewState = null; // Current rendered state
@@ -51,8 +52,24 @@
 
   // --- Authoritative Sync ---
 
+  function updateSpectatorBadge(count) {
+    spectatorCount = count || 0;
+    const el = $("spectator-badge");
+    if (sessionMode === "spectator") {
+      el.textContent = `👁 観戦中（${Math.max(1, spectatorCount)}人）`;
+      el.classList.remove("hidden");
+    } else if (spectatorCount > 0) {
+      el.textContent = `👁 観戦: ${spectatorCount}人`;
+      el.classList.remove("hidden");
+    } else {
+      el.classList.add("hidden");
+    }
+  }
+
   function broadcastState() {
     if (!hostAuthState) return;
+    const specCount = NET.getSpectatorCount();
+    updateSpectatorBadge(specCount);
     if (sessionMode === "local") {
       const vIdx = getLocalViewerIdx();
       viewState = ENG.getSanitizedState(hostAuthState, vIdx);
@@ -61,7 +78,13 @@
       viewState = ENG.getSanitizedState(hostAuthState, 0);
       NET.send({
         type: "state_sync",
-        state: ENG.getSanitizedState(hostAuthState, 1)
+        state: ENG.getSanitizedState(hostAuthState, 1),
+        spectatorCount: specCount
+      });
+      NET.sendSpectators({
+        type: "state_sync",
+        state: ENG.getSpectatorSanitizedState(hostAuthState),
+        spectatorCount: specCount
       });
       render();
     }
@@ -75,6 +98,7 @@
   }
 
   function handleIntent(playerIdx, intent) {
+    if (sessionMode === "spectator") return; // Spectators are strictly read-only
     if (sessionMode === "guest") {
       NET.send({ type: "intent", intent });
       return;
@@ -179,6 +203,25 @@
       } else if (mode === "guest") {
         // Send our player name & mode to host for anti-cheat verification
         NET.send({ type: "hello", name: myName, verifyMode: isVerify });
+      } else if (mode === "spectator") {
+        setConnBadge("👁 観戦中（秘匿）", "badge-info");
+        updateSpectatorBadge(1);
+      }
+    },
+    onSpectatorJoin(sc) {
+      if (sessionMode === "host" && hostAuthState && sc && sc.open) {
+        sc.send({
+          type: "state_sync",
+          state: ENG.getSpectatorSanitizedState(hostAuthState),
+          spectatorCount: NET.getSpectatorCount()
+        });
+      }
+    },
+    onSpectatorCount(count) {
+      updateSpectatorBadge(count);
+      if (sessionMode === "host" && hostAuthState) {
+        NET.send({ type: "spectator_count", spectatorCount: count });
+        NET.sendSpectators({ type: "spectator_count", spectatorCount: count });
       }
     },
     onMessage(msg) {
@@ -199,18 +242,22 @@
         } else if (msg.type === "intent") {
           handleIntent(1, msg.intent);
         }
-      } else if (sessionMode === "guest") {
+      } else if (sessionMode === "guest" || sessionMode === "spectator") {
         if (msg.type === "reject") {
-          alert(msg.message || "モード不一致のため接続が拒否されました。");
+          alert(msg.message || "接続が拒否されました。");
           NET.cleanup();
           sessionMode = "none";
           viewState = null;
-          setLobbyStatus(msg.message || "モード不一致で拒否されました。", "error");
+          setLobbyStatus(msg.message || "接続が拒否されました。", "error");
           setConnBadge("オフライン", "badge-idle");
+          updateSpectatorBadge(0);
           showScreen("lobby");
         } else if (msg.type === "state_sync") {
+          if (typeof msg.spectatorCount === "number") updateSpectatorBadge(msg.spectatorCount);
           viewState = msg.state;
           render();
+        } else if (msg.type === "spectator_count") {
+          updateSpectatorBadge(msg.spectatorCount);
         } else if (msg.type === "error") {
           alert(msg.message);
         }
@@ -242,7 +289,7 @@
     $("view-switcher").classList.toggle("hidden", !show);
     const isVerify = !!(viewState && viewState.settings && viewState.settings.verifyMode);
     $("verify-badge").classList.toggle("hidden", !isVerify);
-    $("btn-open-ct-modal").classList.toggle("hidden", !(isVerify && viewState && viewState.phase === "battle"));
+    $("btn-open-ct-modal").classList.toggle("hidden", !(isVerify && sessionMode !== "spectator" && viewState && viewState.phase === "battle"));
     if (!show) return;
     $("btn-view-auto").className = `btn btn-sm ${localViewMode === "auto" ? "btn-primary" : "btn-secondary"}`;
     $("btn-view-p0").className = `btn btn-sm ${localViewMode === "p0" ? "btn-primary" : "btn-secondary"}`;
@@ -265,6 +312,21 @@
   }
 
   function renderSetup() {
+    const isSpectator = sessionMode === "spectator";
+    $("setup-spectator-wait").classList.toggle("hidden", !isSpectator);
+    $("setup-player-grid").classList.toggle("hidden", isSpectator);
+
+    const p0 = viewState.players[0];
+    const p1 = viewState.players[1];
+    $("p0-ready-pill").textContent = `${p0.name}: ${p0.ready ? "準備完了！" : "準備中"}`;
+    $("p0-ready-pill").className = `badge ${p0.ready ? "badge-ok" : "badge-idle"}`;
+    $("p1-ready-pill").textContent = `${p1.name}: ${p1.ready ? "準備完了！" : "準備中"}`;
+    $("p1-ready-pill").className = `badge ${p1.ready ? "badge-ok" : "badge-idle"}`;
+    if (isSpectator) {
+      $("local-setup-switcher").classList.add("hidden");
+      return;
+    }
+
     const pIdx = getActiveSetupPlayerIdx();
     const p = viewState.players[pIdx];
 
@@ -273,13 +335,6 @@
       $("btn-setup-p0").className = `btn btn-sm ${localSetupTab === 0 ? "btn-primary" : "btn-secondary"}`;
       $("btn-setup-p1").className = `btn btn-sm ${localSetupTab === 1 ? "btn-primary" : "btn-secondary"}`;
     }
-
-    const p0 = viewState.players[0];
-    const p1 = viewState.players[1];
-    $("p0-ready-pill").textContent = `${p0.name}: ${p0.ready ? "準備完了！" : "準備中"}`;
-    $("p0-ready-pill").className = `badge ${p0.ready ? "badge-ok" : "badge-idle"}`;
-    $("p1-ready-pill").textContent = `${p1.name}: ${p1.ready ? "準備完了！" : "準備中"}`;
-    $("p1-ready-pill").className = `badge ${p1.ready ? "badge-ok" : "badge-idle"}`;
 
     // Jobs (verifyOnly jobs are shown exclusively in Verification Mode!)
     const isVerify = !!(viewState.settings && viewState.settings.verifyMode);
@@ -516,11 +571,17 @@
 
   function renderBattle() {
     hideTooltip();
-    const ctrlIdx = getActiveControlPlayerIdx();
+    const isSpectator = sessionMode === "spectator";
+    const ctrlIdx = isSpectator ? 0 : getActiveControlPlayerIdx();
     const oppIdx = 1 - ctrlIdx;
     const actor = viewState.players[ctrlIdx];
     const opp = viewState.players[oppIdx];
-    const isMyTurn = viewState.phase === "battle" && viewState.activePlayer === ctrlIdx;
+    const isMyTurn = !isSpectator && viewState.phase === "battle" && viewState.activePlayer === ctrlIdx;
+
+    // Hide action controls & RP composer for spectators
+    document.querySelector(".action-dock").classList.toggle("hidden", isSpectator);
+    document.querySelector(".rp-inline").classList.toggle("hidden", isSpectator);
+    $("btn-rematch").classList.toggle("hidden", isSpectator);
 
     // Victory Banner
     const vBanner = $("victory-banner");
@@ -535,15 +596,19 @@
       vBanner.classList.add("hidden");
     }
 
-    // HUDs (Left = Opponent, Right = Self)
+    // HUDs (Left = Opponent / P2, Right = Self / P1)
     renderHudCard($("hud-opp"), opp, actor, viewState.activePlayer === oppIdx && viewState.phase === "battle", false);
-    renderHudCard($("hud-self"), actor, opp, viewState.activePlayer === ctrlIdx && viewState.phase === "battle", true);
+    renderHudCard($("hud-self"), actor, opp, viewState.activePlayer === ctrlIdx && viewState.phase === "battle", !isSpectator);
 
     // Turn Banner
     const banner = $("turn-banner");
     if (viewState.phase === "finished") {
       banner.className = "turn-banner waiting";
       banner.textContent = "戦闘終了";
+    } else if (isSpectator) {
+      const activeP = viewState.players[viewState.activePlayer];
+      banner.className = "turn-banner";
+      banner.textContent = `👁 秘匿観戦中 — 現在【${activeP.name}】のターン（Turn ${activeP.turn + 1}）`;
     } else if (isMyTurn && actor.bonusActionAvailable) {
       banner.className = "turn-banner instant";
       banner.textContent = `⚡ 【${actor.name}】［即効］発動中！もう1つ追加行動できます（Turn ${actor.turn + 1}）`;
@@ -574,13 +639,18 @@
     gsBtn.classList.toggle("hidden", !actor.godsWarriorActive);
     gsBtn.disabled = !isMyTurn;
 
-    // Top Row: Opponent Cards (mirrored per mockup: initial [2,1] on left, drawn [5..1] on right)
+    // Top Row: Opponent (or P2) Cards
     renderOpponentCardRow($("opp-initial-cards"), [...opp.initialSlots].reverse());
     renderOpponentCardRow($("opp-drawn-cards"), [...opp.drawnSlots].reverse());
 
-    // Bottom Row: Self Cards (drawn [1..5] on left, initial [1,2] on right)
-    renderSelfCardRow($("self-drawn-cards"), actor.drawnSlots, ctrlIdx, isMyTurn);
-    renderSelfCardRow($("self-initial-cards"), actor.initialSlots, ctrlIdx, isMyTurn);
+    // Bottom Row: Self (or P1 in secret spectator mode) Cards
+    if (isSpectator) {
+      renderOpponentCardRow($("self-drawn-cards"), actor.drawnSlots);
+      renderOpponentCardRow($("self-initial-cards"), actor.initialSlots);
+    } else {
+      renderSelfCardRow($("self-drawn-cards"), actor.drawnSlots, ctrlIdx, isMyTurn);
+      renderSelfCardRow($("self-initial-cards"), actor.initialSlots, ctrlIdx, isMyTurn);
+    }
 
     // RP Log Feed
     renderLogFeed();
@@ -1014,6 +1084,10 @@
       NET.joinWithCode($("input-join-code").value, lobbyVerifyMode);
     });
 
+    $("btn-spectate").addEventListener("click", () => {
+      NET.spectateWithCode($("input-join-code").value, lobbyVerifyMode);
+    });
+
     $("btn-local").addEventListener("click", () => {
       localViewMode = "auto";
       NET.startLocal(lobbyVerifyMode);
@@ -1094,6 +1168,7 @@
       $("lobby-status").classList.add("hidden");
       $("view-switcher").classList.add("hidden");
       $("verify-badge").classList.add("hidden");
+      $("spectator-badge").classList.add("hidden");
       $("btn-open-ct-modal").classList.add("hidden");
       $("modal-verify-ct").classList.add("hidden");
       setConnBadge("オフライン", "badge-idle");

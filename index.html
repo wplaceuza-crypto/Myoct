@@ -31,6 +31,7 @@
           <button id="btn-view-p1" class="btn btn-sm btn-secondary">P2視点</button>
         </div>
         <span id="verify-badge" class="badge badge-warn hidden">🧪 検証モード</span>
+        <span id="spectator-badge" class="badge badge-info hidden">👁 観戦: 0人</span>
         <button id="btn-open-ct-modal" class="btn btn-sm btn-secondary hidden">🧪 検証ツール</button>
         <span id="conn-badge" class="badge badge-idle">オフライン</span>
         <span id="pool-badge" class="badge badge-info">スキル読込中...</span>
@@ -85,10 +86,13 @@
             </div>
 
             <div class="subpanel">
-              <h3>🔗 ゲストとして参加</h3>
+              <h3>🔗 ゲストとして参加 / 観戦</h3>
               <p class="muted small">ホストから受け取った招待コードを入力してください。</p>
               <input id="input-join-code" type="text" placeholder="例: MYOCT-A3K9P2" class="mono" />
-              <button id="btn-join" class="btn btn-accent full">コードで参加</button>
+              <div class="btn-row">
+                <button id="btn-join" class="btn btn-accent" style="flex:1.2;">コードで対戦参加</button>
+                <button id="btn-spectate" class="btn btn-secondary" style="flex:1;">👁 観戦で参加</button>
+              </div>
             </div>
           </div>
 
@@ -158,7 +162,12 @@
         </div>
       </div>
 
-      <div class="setup-grid">
+      <div id="setup-spectator-wait" class="panel hidden" style="text-align:center; padding:42px 20px;">
+        <h3>👁 秘匿観戦モードで待機中</h3>
+        <p class="muted">両プレイヤーが役職とスキルをドラフト中です。戦闘開始までお待ちください。</p>
+      </div>
+
+      <div id="setup-player-grid" class="setup-grid">
         <section class="panel">
           <h3>1. 役職を選択（全12種）</h3>
           <div id="job-list" class="job-grid"></div>

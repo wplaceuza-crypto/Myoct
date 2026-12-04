@@ -11,9 +11,10 @@ window.MYOCT_NET = (function () {
     ]
   };
 
-  let mode = "none"; // "local" | "host" | "guest"
+  let mode = "none"; // "local" | "host" | "guest" | "spectator"
   let peer = null;
   let conn = null;
+  let spectatorConns = [];
   let rtcPc = null;
   let rtcDc = null;
   let roomCode = "";
@@ -23,7 +24,9 @@ window.MYOCT_NET = (function () {
     onStatus: () => {},
     onConnected: () => {},
     onMessage: () => {},
-    onDisconnect: () => {}
+    onDisconnect: () => {},
+    onSpectatorJoin: () => {},
+    onSpectatorCount: () => {}
   };
 
   function setCallbacks(cbs) {
@@ -49,6 +52,10 @@ window.MYOCT_NET = (function () {
 
   function cleanup() {
     try { if (conn) conn.close(); } catch {}
+    for (const sc of spectatorConns) {
+      try { sc.close(); } catch {}
+    }
+    spectatorConns = [];
     try { if (peer) peer.destroy(); } catch {}
     try { if (rtcDc) rtcDc.close(); } catch {}
     try { if (rtcPc) rtcPc.close(); } catch {}
@@ -58,6 +65,7 @@ window.MYOCT_NET = (function () {
     rtcPc = null;
     roomCode = "";
     mode = "none";
+    callbacks.onSpectatorCount(0);
   }
 
   function startLocal(verifyMode = false) {
@@ -101,8 +109,19 @@ window.MYOCT_NET = (function () {
     });
 
     peer.on("connection", (incoming) => {
+      const role = incoming.metadata && incoming.metadata.role ? incoming.metadata.role : "player";
+      if (role === "spectator") {
+        wireSpectatorConn(incoming);
+        return;
+      }
       if (conn && conn.open) {
-        incoming.close();
+        incoming.on("open", () => {
+          incoming.send({
+            type: "reject",
+            message: "すでに対戦相手が参加しています。観戦する場合は「👁 観戦で参加」を押してください。"
+          });
+          setTimeout(() => { try { incoming.close(); } catch {} }, 250);
+        });
         return;
       }
       conn = incoming;
@@ -151,7 +170,10 @@ window.MYOCT_NET = (function () {
     });
 
     peer.on("open", () => {
-      conn = peer.connect(prefix + clean, { reliable: true });
+      conn = peer.connect(PREFIX_NORMAL === prefix ? PREFIX_NORMAL + clean : PREFIX_VERIFY + clean, {
+        reliable: true,
+        metadata: { role: "player" }
+      });
       wirePeerConn(conn, 1);
     });
 
@@ -161,6 +183,93 @@ window.MYOCT_NET = (function () {
         "error"
       );
     });
+  }
+
+  function spectateWithCode(inputCode, verifyMode = false) {
+    cleanup();
+    if (typeof window.Peer === "undefined") {
+      callbacks.onStatus("PeerJSが読み込めませんでした。", "error");
+      return;
+    }
+    const rawUpper = (inputCode || "").trim().toUpperCase();
+    if (!verifyMode && rawUpper.startsWith("TEST-")) {
+      callbacks.onStatus("モード不一致：このコードは「検証モード」専用です。検証モードをオンにしてから観戦してください。", "error");
+      return;
+    }
+    if (verifyMode && rawUpper.startsWith("MYOCT-")) {
+      callbacks.onStatus("モード不一致：このコードは「通常モード」専用です。検証モードをオフにしてから観戦してください。", "error");
+      return;
+    }
+
+    const clean = normalizeCode(inputCode);
+    if (clean.length < 4) {
+      callbacks.onStatus("正しい招待コードを入力してください。", "error");
+      return;
+    }
+
+    mode = "spectator";
+    currentVerifyMode = !!verifyMode;
+    roomCode = clean;
+    const prefix = currentVerifyMode ? PREFIX_VERIFY : PREFIX_NORMAL;
+    const labelPrefix = currentVerifyMode ? "TEST" : "MYOCT";
+    callbacks.onStatus(`ルーム【${labelPrefix}-${clean}】へ観戦接続中...`, "connecting");
+
+    peer = new window.Peer(undefined, {
+      config: ICE_CONFIG,
+      debug: 1
+    });
+
+    peer.on("open", () => {
+      conn = peer.connect(prefix + clean, {
+        reliable: true,
+        metadata: { role: "spectator" }
+      });
+      conn.on("open", () => {
+        callbacks.onStatus(`👁 観戦接続完了！（${labelPrefix}-${clean}）`, "connected");
+        callbacks.onConnected({ mode: "spectator", playerIdx: -1, verifyMode: currentVerifyMode });
+      });
+      conn.on("data", (data) => {
+        callbacks.onMessage(data);
+      });
+      conn.on("close", () => {
+        callbacks.onStatus("観戦接続が終了しました。", "error");
+        callbacks.onDisconnect();
+      });
+      conn.on("error", (err) => {
+        callbacks.onStatus(`観戦通信エラー: ${err.message || err}`, "error");
+      });
+    });
+
+    peer.on("error", (err) => {
+      callbacks.onStatus(
+        `観戦接続失敗: ${err.type === "peer-unavailable" ? "ルームが見つかりません（招待コード、または通常/検証モードの一致を確認してください）" : (err.message || err.type)}`,
+        "error"
+      );
+    });
+  }
+
+  function wireSpectatorConn(sc) {
+    sc.on("open", () => {
+      spectatorConns.push(sc);
+      callbacks.onSpectatorCount(spectatorConns.length);
+      callbacks.onSpectatorJoin(sc);
+    });
+    sc.on("close", () => {
+      spectatorConns = spectatorConns.filter((c) => c !== sc);
+      callbacks.onSpectatorCount(spectatorConns.length);
+    });
+    sc.on("error", () => {
+      spectatorConns = spectatorConns.filter((c) => c !== sc);
+      callbacks.onSpectatorCount(spectatorConns.length);
+    });
+  }
+
+  function sendSpectators(msg) {
+    for (const sc of spectatorConns) {
+      if (sc && sc.open) {
+        try { sc.send(msg); } catch {}
+      }
+    }
   }
 
   function wirePeerConn(c, playerIdx) {
@@ -275,10 +384,13 @@ window.MYOCT_NET = (function () {
     startLocal,
     hostWithCode,
     joinWithCode,
+    spectateWithCode,
     createManualOffer,
     acceptManualOffer,
     acceptManualAnswer,
     send,
+    sendSpectators,
+    getSpectatorCount: () => spectatorConns.length,
     getMode: () => mode
   };
 })();

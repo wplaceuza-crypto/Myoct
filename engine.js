@@ -2366,6 +2366,27 @@ window.MYOCT_ENGINE = (function () {
     return clone;
   }
 
+  function getSpectatorSanitizedState(state) {
+    const clone = JSON.parse(JSON.stringify(state));
+    if (clone.phase === "finished") return clone;
+    for (const p of clone.players) {
+      if (clone.phase === "setup") {
+        p.jobId = null;
+        p.draftSkillIds = p.draftSkillIds.map(() => "HIDDEN");
+      } else {
+        if (!p.jobRevealed) p.jobId = "HIDDEN";
+        p.initialSlots = p.initialSlots.map((sl) =>
+          sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false, arsonTurns: 0 }
+        );
+        p.drawnSlots = p.drawnSlots.map((sl) =>
+          sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false, arsonTurns: 0 }
+        );
+      }
+    }
+    clone.logs = clone.logs.filter((l) => l.privateTo === undefined);
+    return clone;
+  }
+
   return {
     createGameState,
     selectJob,
@@ -2383,6 +2404,7 @@ window.MYOCT_ENGINE = (function () {
     calcFinalAccuracy,
     canUseSlot,
     getSkillCost,
-    getSanitizedState
+    getSanitizedState,
+    getSpectatorSanitizedState
   };
 })();
