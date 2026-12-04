@@ -409,7 +409,11 @@
     if (p.activeLockonStacks > 0) tags.push(`🎯 ロックオン(+${p.activeLockonStacks * 50}%)`);
     if (p.activeArcherCharge) tags.push("🏹 弦引き(+4)");
     if (p.scytheActive) tags.push("🩸 大鎌装備中");
+    if (p.godsWarriorActive) tags.push("⚔️ 大剣装備中");
     if (p.phantomTwinActive) tags.push("⚔️ 双剣装備中");
+    if (p.coldSleepTurns > 0) tags.push(`🧊 コールドスリープ(残${p.coldSleepTurns})`);
+    if (p.iceMeltingStacks > 0) tags.push(`🔥❄️ アイスメルティング×${p.iceMeltingStacks}`);
+    if (p.drawnSlots && p.drawnSlots.some((s) => s.skillId === "084" && !s.exiled)) tags.push("🚩 独裁政治");
     if (p.thousandWingsTurns > 0) tags.push(`🪶 千星を漕ぐ翼(速度+${p.thousandWingsSpd})`);
     if (p.extraTurnQueued > 0) tags.push(`⏳ 追加ターン×${p.extraTurnQueued}`);
     if (p.dragonDescentStacks > 0) tags.push(`🐉 龍臨${p.dragonDescentStacks > 1 ? "×" + p.dragonDescentStacks : ""}`);
@@ -553,8 +557,9 @@
 
     // Basic Actions (Normal Attack + Active Trait Buttons side by side)
     const finalAcc = ENG.calcFinalAccuracy(actor, opp);
-    $("normal-acc-hint").textContent = actor.blindTurns > 0 ? "失明中(不可)" : `確定率 ${finalAcc}%`;
-    $("btn-normal-atk").disabled = !isMyTurn || actor.blindTurns > 0;
+    const atkLocked = actor.blindTurns > 0 || actor.coldSleepTurns > 0;
+    $("normal-acc-hint").textContent = actor.coldSleepTurns > 0 ? "睡眠中(不可)" : actor.blindTurns > 0 ? "失明中(不可)" : `確定率 ${finalAcc}%`;
+    $("btn-normal-atk").disabled = !isMyTurn || atkLocked;
     $("btn-wait").disabled = !isMyTurn;
 
     const archerBtn = $("btn-archer-draw");
@@ -564,6 +569,10 @@
     const scytheBtn = $("btn-discard-scythe");
     scytheBtn.classList.toggle("hidden", !actor.scytheActive);
     scytheBtn.disabled = !isMyTurn;
+
+    const gsBtn = $("btn-discard-greatsword");
+    gsBtn.classList.toggle("hidden", !actor.godsWarriorActive);
+    gsBtn.disabled = !isMyTurn;
 
     // Top Row: Opponent Cards (mirrored per mockup: initial [2,1] on left, drawn [5..1] on right)
     renderOpponentCardRow($("opp-initial-cards"), [...opp.initialSlots].reverse());
@@ -814,6 +823,8 @@
       let extraNote = "";
       if (def.id === "055") extraNote = ` [現在固有確定率:${actor.goldenTrainAcc}%]`;
       if (def.id === "051") extraNote = ` [現在威力:${actor.skillDamageTaken + 3}]`;
+      if (def.id === "081") extraNote = ` [現在威力:${actor.icicleAtkBonus} / 固有確定率:${actor.icicleAcc}%]`;
+      if (sl.halfNextCt) extraNote += ` [❄️次回CT半減]`;
       if (sl.arsonTurns > 0) extraNote += ` [🔥放火中:発動で最大体力-5 / 残${sl.arsonTurns}T未発動で除外]`;
 
       const wrap = document.createElement("div");
@@ -1198,6 +1209,13 @@
       const rpText = $("input-rp-text").value;
       $("input-rp-text").value = "";
       handleIntent(ctrlIdx, { kind: "action", action: { type: "discard_scythe", rpText } });
+    });
+
+    $("btn-discard-greatsword").addEventListener("click", () => {
+      const ctrlIdx = getActiveControlPlayerIdx();
+      const rpText = $("input-rp-text").value;
+      $("input-rp-text").value = "";
+      handleIntent(ctrlIdx, { kind: "action", action: { type: "discard_greatsword", rpText } });
     });
 
     $("btn-wait").addEventListener("click", () => {

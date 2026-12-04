@@ -35,10 +35,13 @@ window.MYOCT_ENGINE = (function () {
       cdRemaining: 0,
       exiled: false,
       uses: 0,
-      revealed: isInitial || skillId === "059",
+      revealed: isInitial || skillId === "059" || skillId === "084",
       trapped: false,
       sticky: false,
       arsonTurns: 0, // 065 放火
+      frozenByIce: false, // 080 氷結
+      halfNextCt: false, // 080 氷結 payoff
+      externalCt: false, // 083 アイスメルティング (CT caused by external source)
       devilMistTransform: skillId === "041",
       justUsedThisRoll: false,
       maxUses: def && def.maxUses ? def.maxUses : 0
@@ -69,6 +72,12 @@ window.MYOCT_ENGINE = (function () {
       thousandWingsSpd: 0,
       thousandWingsAtkReady: false,
       kickAccDebuffTurns: 0, // 強蹴 (-10% ACC for 1 turn)
+      godsWarriorActive: false, // 079 ゴッズウォリアー
+      godsWarriorPenalty: 0, // 079 permanent maxHp -1/turn
+      icicleAtkBonus: 0, // 081 つらら落とし
+      icicleAcc: 0,
+      coldSleepTurns: 0, // 082 コールドスリープ
+      iceMeltingStacks: 0, // 083 アイスメルティング
       atk: 0,
       def: 0,
       spd: 100,
@@ -461,10 +470,17 @@ window.MYOCT_ENGINE = (function () {
   function getEffectiveStats(p) {
     const ignoreDebuffs = p.frankensteinActiveTurns > 0;
 
-    let atk = p.atk + p.thisRollAtkBuff;
-    let def = p.def + (p.hellionDefActive ? 1 : 0);
+    let atk = (p.godsWarriorActive ? 10 : p.atk) + p.thisRollAtkBuff;
+    let def = p.def + (p.hellionDefActive ? 1 : 0) + (p.godsWarriorActive ? 1 : 0);
     let spd = p.spd;
     let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50);
+
+    // 084 独裁政治 (passive while held in drawnSlots)
+    const hasDictatorship = p.drawnSlots.some((s) => s.skillId === "084" && !s.exiled);
+    if (hasDictatorship) {
+      atk = ceil(atk * 1.3);
+      spd = ceil(spd * 1.2);
+    }
 
     if (p.scytheActive) {
       atk = ceil(atk * 1.2) + 1;
@@ -520,7 +536,7 @@ window.MYOCT_ENGINE = (function () {
       spd = ceil(spd * p.entropyMult);
       acc = ceil(acc * p.entropyMult);
     }
-    if (p.meditationTurns > 0 && !ignoreDebuffs) {
+    if ((p.meditationTurns > 0 || p.coldSleepTurns > 0) && !ignoreDebuffs) {
       spd = 1;
     }
     if (p.scytheDiscardPenalty) {
@@ -851,6 +867,7 @@ window.MYOCT_ENGINE = (function () {
       () => { if (target.activeLockonStacks > 0 || target.pendingLockonStacks > 0) { target.activeLockonStacks = 0; target.pendingLockonStacks = 0; return true; } return false; },
       () => { if (target.activeArcherCharge || target.pendingArcherCharge) { target.activeArcherCharge = false; target.pendingArcherCharge = false; return true; } return false; },
       () => { if (target.scytheActive) { target.scytheActive = false; return true; } return false; },
+      () => { if (target.godsWarriorActive) { target.godsWarriorActive = false; return true; } return false; },
       () => { if (target.phantomTwinActive) { target.phantomTwinActive = false; return true; } return false; },
       () => { if (target.thousandWingsTurns > 0) { target.thousandWingsTurns = 0; target.thousandWingsSpd = 0; target.thousandWingsAtkReady = false; return true; } return false; },
       () => { if (target.dragonDescentStacks > 0) { target.dragonDescentStacks = 0; return true; } return false; },
@@ -928,7 +945,7 @@ window.MYOCT_ENGINE = (function () {
     const opp = state.players[1 - playerIdx];
     const def = DATA.getSkill(slot.skillId);
     if (!def) return { ok: false, reason: "不明なスキル" };
-    if (def.id === "050" || def.id === "059" || def.id === "064") {
+    if (def.id === "050" || def.id === "059" || def.id === "064" || def.id === "084") {
       return { ok: false, reason: "自動発動スキル" };
     }
     if (p.silenceTurns > 0) return { ok: false, reason: "静寂中（スキル使用不可）" };
@@ -1671,6 +1688,77 @@ window.MYOCT_ENGINE = (function () {
           notes.push(`🪶 ［千星を漕ぐ翼］速度+80！次自ターンの通常攻撃に速度5%加算！`);
         }
         break;
+      case "079":
+        actor.godsWarriorActive = true;
+        actor.godsWarriorPenalty += 1;
+        notes.push(`⚔️ ［大剣］を装備！（攻撃力10・防御+1・毎ターン体力+3 / 毎ターン最大体力-1）`);
+        break;
+      case "080": {
+        let cnt = 0;
+        for (const sl of actor.drawnSlots) {
+          if (sl.skillId !== "080" && !sl.exiled) {
+            sl.cdRemaining = Math.max(sl.cdRemaining, 3 + oh);
+            sl.frozenByIce = true;
+            sl.externalCt = true;
+            cnt++;
+          }
+        }
+        notes.push(`❄️ ［氷結］所持スキル${cnt}個をCT${3 + oh}にした！（終了後、次回CT半減）`);
+        break;
+      }
+      case "081": {
+        const dmgVal = actor.icicleAtkBonus;
+        const accVal = clamp(actor.icicleAcc, 0, 100);
+        actor.icicleAtkBonus = 0;
+        actor.icicleAcc = 0;
+        notes.push(`🧊 ［つらら落とし］（威力:${dmgVal} / 固有確定率:${accVal}%）`);
+        dealSkillAttack(dmgVal, 1, { isMelee: false, overrideAcc: accVal, ignoreSpeed: true, noBonus: true });
+        break;
+      }
+      case "082": {
+        healPlayer(actor, 10 + oh, notes);
+        for (const sl of [...actor.initialSlots, ...actor.drawnSlots]) {
+          if (sl.skillId !== "082" && !sl.exiled) {
+            sl.cdRemaining = Math.max(sl.cdRemaining, 3 + oh);
+            sl.externalCt = true;
+          }
+        }
+        actor.coldSleepTurns = 3 + oh;
+        notes.push(`🧊 ［コールドスリープ］全スキルCT${3 + oh}・速度1・通常攻撃不可！（終了時に全デバフ解除＆最大体力+10＆回復＆除外全解除）`);
+        break;
+      }
+      case "083":
+        actor.def -= 2;
+        actor.iceMeltingStacks += 1;
+        notes.push(`🔥❄️ ［アイスメルティング］防御力-2！以降、外部要因CTの消費速度+${actor.iceMeltingStacks}！`);
+        break;
+      case "085": {
+        const avgHp = ceil((actor.hp + opp.hp) / 2);
+        const avgAtk = ceil((actor.atk + opp.atk) / 2);
+        const avgDef = ceil((actor.def + opp.def) / 2);
+        const avgSpd = ceil((actor.spd + opp.spd) / 2);
+        const avgAcc = ceil((actor.acc + opp.acc) / 2);
+        for (const pl of [actor, opp]) {
+          pl.hp = avgHp;
+          if (pl.hp > pl.maxHp) pl.maxHp = pl.hp;
+          pl.atk = avgAtk;
+          pl.def = avgDef;
+          pl.spd = avgSpd;
+          pl.acc = avgAcc;
+        }
+        notes.push(`☭ ［共産主義］ステータス再分配！（体力:${avgHp} 攻撃:${avgAtk} 防御:${avgDef} 速度:${avgSpd} 確定:${avgAcc}%）`);
+        break;
+      }
+      case "086":
+        if (!opp.attackedLastRoll) {
+          if (canReceiveDebuff(opp)) {
+            opp.spd -= 20 + oh;
+            notes.push(`🕵️ ［密告］相手が前ターン攻撃していなかった！${opp.name}の速度が永続で-${20 + oh}！`);
+          }
+        } else {
+          notes.push(`🕵️ ［密告］相手は前ターン攻撃していたため効果なし！`);
+        }
+        break;
       default: {
         const ce = skillDef.customEffect;
         if (ce) {
@@ -1710,6 +1798,7 @@ window.MYOCT_ENGINE = (function () {
 
     if (action.type === "normal_attack") {
       if (actor.blindTurns > 0) return { ok: false, error: "［失明］中のため通常攻撃できません。" };
+      if (actor.coldSleepTurns > 0) return { ok: false, error: "［コールドスリープ］中のため通常攻撃できません。" };
       actor.attackedThisRoll = true;
       actor.attackCountSinceJudge += 1;
       const aStats = getEffectiveStats(actor);
@@ -1731,9 +1820,9 @@ window.MYOCT_ENGINE = (function () {
           if (res.totalAfterDef > 0) applyOnHitJobPassives(actor, opp, res.hpDamage, res.totalAfterDef, true, false, notes);
         }
       } else {
-        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
-        const hits = actor.scytheActive ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
-        const isMelee = (actor.scytheActive || actor.phantomTwinActive) ? true : !job.isRanged;
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
+        const hits = (actor.scytheActive || actor.godsWarriorActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
+        const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.phantomTwinActive) ? true : !job.isRanged;
         const wingBonus = actor.thousandWingsAtkReady ? ceil(aStats.spd * 0.05) : 0;
         if (actor.thousandWingsAtkReady) actor.thousandWingsAtkReady = false;
         let totalHp = 0;
@@ -1770,6 +1859,12 @@ window.MYOCT_ENGINE = (function () {
       actor.scytheDiscardPenalty = true;
       actionTitle = "大鎌を破棄";
       notes.push(`🩸 大鎌を破棄し元の武器へ戻った（このロル攻撃力0）`);
+      endRollAfter = false;
+    } else if (action.type === "discard_greatsword") {
+      if (!actor.godsWarriorActive) return { ok: false, error: "大剣を装備していません。" };
+      actor.godsWarriorActive = false;
+      actionTitle = "大剣を破棄";
+      notes.push(`⚔️ 大剣を破棄し元の武器へ戻った（最大体力-1ペナルティは継続）`);
       endRollAfter = false;
     } else if (action.type === "wait") {
       actionTitle = "様子を見る / 終了";
@@ -1876,7 +1971,13 @@ window.MYOCT_ENGINE = (function () {
             slot.cdRemaining = baseCd + actor.overheatBonus;
           }
         } else if (baseCd > 0) {
-          slot.cdRemaining = baseCd + actor.overheatBonus;
+          let finalCd = baseCd + actor.overheatBonus;
+          if (slot.halfNextCt) {
+            slot.halfNextCt = false;
+            finalCd = ceil(finalCd * 0.5);
+          }
+          slot.cdRemaining = finalCd;
+          slot.externalCt = false;
         }
 
         // ［除去］ or maxUses (047 Overheat adds +1 to maxUses)
@@ -1950,10 +2051,26 @@ window.MYOCT_ENGINE = (function () {
       }
     }
 
-    // Cooldown tick & 065 放火 countdown
+    // Cooldown tick, 081 つらら落とし charge, 080 氷結 payoff, 083 アイスメルティング, & 065 放火 countdown
     for (const sl of [...actor.initialSlots, ...actor.drawnSlots]) {
-      if (sl.justUsedThisRoll) sl.justUsedThisRoll = false;
-      else if (sl.cdRemaining > 0) sl.cdRemaining -= 1;
+      if (sl.justUsedThisRoll) {
+        sl.justUsedThisRoll = false;
+      } else if (sl.cdRemaining > 0) {
+        const step = (sl.externalCt && actor.iceMeltingStacks > 0) ? (1 + actor.iceMeltingStacks) : 1;
+        const consumed = Math.min(sl.cdRemaining, step);
+        sl.cdRemaining -= consumed;
+        if (sl.skillId !== "081" && consumed > 0) {
+          actor.icicleAtkBonus += consumed;
+          actor.icicleAcc = Math.min(100, actor.icicleAcc + 5 * consumed);
+        }
+        if (sl.cdRemaining === 0) {
+          sl.externalCt = false;
+          if (sl.frozenByIce) {
+            sl.frozenByIce = false;
+            sl.halfNextCt = true;
+          }
+        }
+      }
 
       if (sl.arsonTurns > 0 && !sl.exiled) {
         sl.arsonTurns -= 1;
@@ -1963,6 +2080,52 @@ window.MYOCT_ENGINE = (function () {
           endNotes.push(`🔥 ［放火］により「${aDef ? aDef.name : sl.skillId}」が燃え尽きて［除外］された！`);
         }
       }
+    }
+
+    // 082 コールドスリープ countdown & wake-up payoff
+    if (actor.coldSleepTurns > 0) {
+      const csStep = 1 + actor.iceMeltingStacks;
+      actor.coldSleepTurns = Math.max(0, actor.coldSleepTurns - csStep);
+      if (actor.coldSleepTurns === 0) {
+        actor.warriorDefDebuffTurns = 0;
+        actor.parrotDebuffs = [];
+        actor.healNegateStacks = 0;
+        actor.healBlockTurns = 0;
+        actor.propagandaTurns = 0;
+        actor.gravityTurns = 0;
+        actor.cursedBookStacks = 0;
+        actor.nextSkillNegatedStacks = 0;
+        actor.blazingFlameDebuffTurns = 0;
+        actor.blindTurns = 0;
+        actor.kickAccDebuffTurns = 0;
+        actor.maxHp += 10;
+        healPlayer(actor, 10, endNotes);
+        for (const sl of [...actor.initialSlots, ...actor.drawnSlots]) {
+          if (sl.skillId !== "082") sl.exiled = false;
+        }
+        endNotes.push(`🧊 ［コールドスリープ］目覚め！全デバフ解除・最大体力+10＆回復・他スキルの［除外］全解除！`);
+      }
+    }
+
+    // 079 ゴッズウォリアー end-of-roll heal & permanent maxHp -1
+    if (actor.godsWarriorActive && actor.hp > 0) {
+      healPlayer(actor, 3, endNotes);
+    }
+    if (actor.godsWarriorPenalty > 0 && actor.hp > 0) {
+      actor.maxHp = Math.max(1, actor.maxHp - actor.godsWarriorPenalty);
+      if (actor.hp > actor.maxHp) actor.hp = actor.maxHp;
+    }
+
+    // 084 独裁政治 revolution check (1d10 === 1 -> swap with opponent's 5th skill)
+    const dictIdx = actor.drawnSlots.findIndex((s) => s.skillId === "084" && !s.exiled);
+    if (dictIdx !== -1 && opp.drawnSlots.length > 0 && randInt(1, 10) === 1) {
+      const oppIdx = Math.min(4, opp.drawnSlots.length - 1);
+      const mySlot = actor.drawnSlots[dictIdx];
+      const oppSlot = opp.drawnSlots[oppIdx];
+      actor.drawnSlots[dictIdx] = oppSlot;
+      opp.drawnSlots[oppIdx] = mySlot;
+      mySlot.revealed = true;
+      endNotes.push(`🚩 革命発生！［084 独裁政治］が ${opp.name} の5番目スキルと入れ替わった！`);
     }
 
     // 021 魔刻変換 delayed skills

@@ -784,6 +784,46 @@ window.MYOCT_DATA = (function () {
       id: "078", no: "078", name: "千星を漕ぐ翼", category: "attack", categoryLabel: "高威力ATK・速攻",
       cost: 2, cd: 3, tags: [],
       desc: "次ターン終了時まで速度+80(毎ターン上昇値-10、被弾で消失)。次の自ターンの通常攻撃は「攻撃力100%+速度5%」のダメージ。"
+    },
+    {
+      id: "079", no: "079", name: "ゴッズウォリアー", category: "buff", categoryLabel: "自己強化・武装",
+      cost: 0, cd: 0, tags: ["即効", "除去"],
+      desc: "［大剣］を装備し攻撃力10の1回攻撃・防御+1・毎ターン体力+3（任意破棄可）。ペナルティ：毎ターン最大体力-1（破棄後も継続）。［即効］［除去］"
+    },
+    {
+      id: "080", no: "080", name: "氷結", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 3, tags: [],
+      desc: "このスキルと初期スキル以外の所持スキル全てをCT3にする。このCTが終了したスキルは次の一回のみ本来のCTが半減する。"
+    },
+    {
+      id: "081", no: "081", name: "つらら落とし", category: "attack", categoryLabel: "攻撃スキル",
+      cost: 0, cd: 6, tags: [],
+      desc: "初期威力0・固有確定率0%。他スキルの残りCTが1消費されるごとに威力+1・固有確定率+5%。発動時に上昇効果リセット。"
+    },
+    {
+      id: "082", no: "082", name: "コールドスリープ", category: "buff", categoryLabel: "回復・強化",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "体力10回復し全スキルCT3(期間中通常攻撃不可・速度1)。CT終了時にデバフ全解除・最大体力+10＆10回復・他スキルの［除外］全解除。［除去］"
+    },
+    {
+      id: "083", no: "083", name: "アイスメルティング", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "防御力-2。以降、自身の全スキルはスキル本来のCT以外の原因によるCTを1ターン消費するごとに追加でもう1ターン消費する。［除去］"
+    },
+    {
+      id: "084", no: "084", name: "独裁政治", category: "special", categoryLabel: "自動・法則",
+      cost: 0, cd: 0, tags: ["自動発動"],
+      desc: "試合開始から自動発動。攻撃力×1.3・速度×1.2。毎ロル終了時1d10で1が出ると相手の5番目スキルと入れ替わる（革命）。"
+    },
+    {
+      id: "085", no: "085", name: "共産主義", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 4, tags: [],
+      desc: "発動時、自分と相手のステータス（体力・攻撃力・防御力・速度・確定率）を足して÷2（切り上げ）で再分配する。"
+    },
+    {
+      id: "086", no: "086", name: "密告", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "相手が前回のターンで攻撃を行わなかった場合、相手の速度を永続で-20する。［除去］"
     }
   ];
 
