@@ -110,7 +110,17 @@ window.MYOCT_ENGINE = (function () {
       usedBonusActionThisRoll: false,
       // Buffs & Debuffs
       thisRollAtkBuff: 0,
+      thisRollSpdBuff: 0,
       thisRollAccBuff: 0,
+      usedSacredPrayerThisRoll: false,
+      usedSacredPrayerLastRoll: false,
+      chargedTurns: 0, // ［帯電］ (1回被ダメ+5)
+      koraTransferPending: false, // 088 劫羅来雷
+      lightningTurns: 0, // 089 稲妻
+      interstellarTurns: 0, // 091 インターステラー
+      flying: false, // 093 隕星の飛翼［飛翔］
+      meteorWingsUsed: false,
+      meteorWingsDropPending: false,
       activeLockonStacks: 0,
       pendingLockonStacks: 0,
       activeArcherCharge: false,
@@ -403,8 +413,19 @@ window.MYOCT_ENGINE = (function () {
     return state.players.some((p) => p.drawnSlots.some((s) => s.skillId === "059" && !s.exiled));
   }
 
+  function tryTriggerVoid(state, target, notes, sourceLabel = "") {
+    if (!target || !target.drawnSlots) return false;
+    const vSlot = target.drawnSlots.find((s) => s.skillId === "092" && !s.exiled);
+    if (!vSlot) return false;
+    vSlot.exiled = true;
+    vSlot.revealed = true;
+    notes.push(`🕳️ ${target.name}の［092 虚無］が自動発動！${sourceLabel ? `「${sourceLabel}」の` : ""}ダメージ・効果を無効化した！（［除去］）`);
+    return true;
+  }
+
   function beginTurnSetup(state, actorIdx) {
     const actor = state.players[actorIdx];
+    const opp = state.players[1 - actorIdx];
     const startNotes = [];
 
     // Shield halves at the start of own turn (so newly gained shield lasts through opponent's turn!)
@@ -416,6 +437,36 @@ window.MYOCT_ENGINE = (function () {
     actor.hellionDefActive = false;
     if (actor.purityImmuneTurns > 0) actor.purityImmuneTurns -= 1;
     if (actor.silenceTurns > 0) actor.silenceTurns -= 1;
+
+    // 093 隕星の飛翼［飛翔］ends at start of next turn; first-time drop deals 6 damage
+    if (actor.flying) {
+      actor.flying = false;
+      startNotes.push(`🦅 ${actor.name}の［飛翔］が終了した。`);
+    }
+    if (actor.meteorWingsDropPending) {
+      actor.meteorWingsDropPending = false;
+      if (opp.hp > 0) {
+        startNotes.push(`☄️ ［隕星の飛翼］落下攻撃！`);
+        applyDamage(state, opp, 6, { isSkillDamage: true, attacker: actor }, startNotes);
+      }
+    }
+
+    // 088 劫羅来雷: if still ［帯電］ at start of next turn, transfer to opponent & ACC+30% this turn
+    if (actor.koraTransferPending) {
+      actor.koraTransferPending = false;
+      if (actor.chargedTurns > 0) {
+        const dur = actor.chargedTurns;
+        actor.chargedTurns = 0;
+        if (!tryTriggerVoid(state, opp, startNotes, "088 劫羅来雷")) {
+          opp.chargedTurns = Math.max(opp.chargedTurns, dur);
+          startNotes.push(`⚡ ［劫羅来雷］自身の［帯電］を${opp.name}に移した！`);
+        }
+        if (canReceiveBuff(actor)) {
+          actor.thisRollAccBuff += 30;
+          startNotes.push(`⚡ ［劫羅来雷］このターン確定率+30%！`);
+        }
+      }
+    }
 
     // 015 星を呑む翼 expires at start of next turn; grant half absorbed dmg as ATK & HP heal!
     if (actor.starWingTurns > 0) {
@@ -462,6 +513,7 @@ window.MYOCT_ENGINE = (function () {
 
     if (startNotes.length > 0) {
       checkDeathAndRevives(state, actorIdx, true, startNotes);
+      checkVictory(state, startNotes);
       addLog(state, { type: "turn_end", playerIdx: actorIdx, playerName: actor.name, turnDisplay: actor.turn, notes: startNotes });
     }
   }
@@ -473,7 +525,7 @@ window.MYOCT_ENGINE = (function () {
 
     let atk = (p.godsWarriorActive ? 10 : p.atk) + p.thisRollAtkBuff;
     let def = p.def + (p.hellionDefActive ? 1 : 0) + (p.godsWarriorActive ? 1 : 0);
-    let spd = p.spd;
+    let spd = p.spd + p.thisRollSpdBuff;
     let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50);
 
     // 084 独裁政治 (passive while held in drawnSlots)
@@ -503,6 +555,7 @@ window.MYOCT_ENGINE = (function () {
       if (p.blindTurns > 0 && p.freeWillTurns <= 0) acc -= 40;
       if (p.kickAccDebuffTurns > 0 && p.freeWillTurns <= 0) acc -= 10;
       if (p.gravityTurns > 0) spd -= ceil(p.maxHp / 5);
+      if (p.interstellarTurns > 0) spd -= 50;
       if (p.propagandaTurns > 0) spd = ceil(spd * 0.75);
       if (p.blazingFlameDebuffTurns > 0) spd = ceil(spd * 0.7);
       if (p.cosmicSlowStacks > 0) {
@@ -667,6 +720,13 @@ window.MYOCT_ENGINE = (function () {
 
     const prevHp = defender.hp;
 
+    // 092 虚無 auto-negate opponent damage
+    if (!isSelfSkill && rawDamage > 0 && attacker && attacker.index !== defender.index) {
+      if (tryTriggerVoid(state, defender, notes)) {
+        return { totalAfterDef: 0, hpDamage: 0, shieldAbsorbed: 0 };
+      }
+    }
+
     // 015 星を呑む翼 absorption (until next turn starts, absorbs opponent attacks & negates damage)
     if (!pierceAll && !isSelfSkill && defender.starWingTurns > 0 && rawDamage > 0) {
       const absorbed = ceil(rawDamage);
@@ -706,6 +766,13 @@ window.MYOCT_ENGINE = (function () {
     // 058 聖潔 penalty (+1 final damage per use)
     if (!isSelfSkill && defender.purityTakenPenalty > 0 && dmg > 0) {
       dmg += defender.purityTakenPenalty;
+    }
+
+    // ［帯電］: 1回被ダメ+5 (consumed on taking damage)
+    if (defender.chargedTurns > 0 && dmg > 0) {
+      dmg += 5;
+      defender.chargedTurns = 0;
+      notes.push(`⚡ ［帯電］炸裂！被ダメージ+5！`);
     }
 
     let shieldAbsorbed = 0;
@@ -904,6 +971,7 @@ window.MYOCT_ENGINE = (function () {
     if (resetStatBuffs) {
       const baseJob = DATA.getJob(target.jobId);
       if (target.thisRollAtkBuff > 0) { target.thisRollAtkBuff = 0; cleared++; }
+      if (target.thisRollSpdBuff > 0) { target.thisRollSpdBuff = 0; cleared++; }
       if (target.thisRollAccBuff > 0) { target.thisRollAccBuff = 0; cleared++; }
       if (target.flatDmgBonus > 0) { target.flatDmgBonus = 0; cleared++; }
       if (target.atk > baseJob.atk) { target.atk = baseJob.atk; cleared++; }
@@ -946,7 +1014,7 @@ window.MYOCT_ENGINE = (function () {
     const opp = state.players[1 - playerIdx];
     const def = DATA.getSkill(slot.skillId);
     if (!def) return { ok: false, reason: "不明なスキル" };
-    if (def.id === "050" || def.id === "059" || def.id === "064" || def.id === "084") {
+    if (def.id === "050" || def.id === "059" || def.id === "064" || def.id === "084" || def.id === "092") {
       return { ok: false, reason: "自動発動スキル" };
     }
     if (p.silenceTurns > 0) return { ok: false, reason: "静寂中（スキル使用不可）" };
@@ -977,6 +1045,9 @@ window.MYOCT_ENGINE = (function () {
     if (def.id === "057" && p.turn < 10) {
       return { ok: false, reason: `10ターン経過後に発動可(現在${p.turn})` };
     }
+    if (def.id === "086" && p.turn < 3) {
+      return { ok: false, reason: `戦闘開始から3ターンは使用不可(現在${p.turn})` };
+    }
     return { ok: true };
   }
 
@@ -996,6 +1067,7 @@ window.MYOCT_ENGINE = (function () {
       actor.attackCountSinceJudge += 1;
       let totalHp = 0;
       let totalAfter = 0;
+      let hitAny = false;
 
       for (let h = 0; h < hits; h++) {
         const hitOk = resolveAttackHit(state, actor, opp, {
@@ -1007,6 +1079,7 @@ window.MYOCT_ENGINE = (function () {
           isAttackSkill: true
         }, notes);
         if (hitOk) {
+          hitAny = true;
           const extra = opts.noBonus ? 0 : archerBonus + ninjaBonus;
           const res = applyDamage(state, opp, baseDmg + oh + extra, {
             ignoreDef: opts.ignoreDef || 0,
@@ -1022,7 +1095,7 @@ window.MYOCT_ENGINE = (function () {
       if (totalAfter > 0) {
         applyOnHitJobPassives(actor, opp, totalHp, totalAfter, false, isBasicSkill, notes);
       }
-      return { totalHp, totalAfter };
+      return { totalHp, totalAfter, hitAny };
     };
 
     switch (skillDef.id) {
@@ -1098,6 +1171,22 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       }
+      case "init_sacred_prayer": {
+        healPlayer(actor, 4 + oh, notes);
+        actor.shield += 2 + oh;
+        actor.usedSacredPrayerThisRoll = true;
+        notes.push(`🙏 シールド+${2 + oh}`);
+        break;
+      }
+      case "init_sacred_mace": {
+        let bonus = 0;
+        if (actor.usedSacredPrayerLastRoll) {
+          bonus = ceil(actor.hp * 0.4);
+          notes.push(`🙏 ［神聖な祈り］連携！追加ダメージ+${bonus}（現在体力40%）！`);
+        }
+        dealSkillAttack(5 + bonus, 1, { isMelee: true });
+        break;
+      }
 
       // --- Numbered Skills (001 - 064) ---
       case "001": {
@@ -1135,7 +1224,7 @@ window.MYOCT_ENGINE = (function () {
         if (opp.drawnSlots.length > 0) {
           const pick = opp.drawnSlots[randInt(0, opp.drawnSlots.length - 1)];
           const copiedDef = DATA.getSkill(pick.skillId);
-          if (copiedDef && !["005", "050", "059", "064"].includes(copiedDef.id)) {
+          if (copiedDef && !["005", "050", "059", "064", "084", "092"].includes(copiedDef.id)) {
             pick.revealed = true;
             notes.push(`🦊 「${copiedDef.no} ${copiedDef.name}」を掠め取って発動！`);
             executeSkillEffect(state, actorIdx, copiedDef, null, null, notes, true);
@@ -1767,6 +1856,101 @@ window.MYOCT_ENGINE = (function () {
           notes.push(`🕵️ ［密告］相手は前ターン攻撃していたため効果なし！`);
         }
         break;
+      case "087": {
+        const alreadyCharged = opp.chargedTurns > 0;
+        const dmg = ceil(aStats.atk * 0.6);
+        const res = dealSkillAttack(dmg, 1, {
+          isMelee: false,
+          overrideAcc: alreadyCharged ? aStats.acc + 30 : null
+        });
+        if (res.hitAny && opp.hp > 0 && canReceiveDebuff(opp)) {
+          opp.chargedTurns = Math.max(opp.chargedTurns, 3 + oh);
+          notes.push(`⚡ ${opp.name}に［帯電］(${3 + oh}ターン・1回被ダメ+5)を付与！`);
+        }
+        break;
+      }
+      case "088": {
+        actor.chargedTurns = Math.max(actor.chargedTurns, 2 + oh);
+        actor.koraTransferPending = true;
+        notes.push(`⚡ 自身を［帯電］(${2 + oh}ターン)状態にした！（次ターン開始時に残っていれば相手に必ず移し確定率+30%）`);
+        break;
+      }
+      case "089": {
+        actor.lightningTurns += 3 + oh;
+        notes.push(`⚡ ［稲妻］${3 + oh}ターンの間、ターン終了時に1固定ダメージ＆［帯電］(2ターン)付与！`);
+        break;
+      }
+      case "090": {
+        actor.chargedTurns = Math.max(actor.chargedTurns, 3);
+        if (canReceiveBuff(actor)) {
+          actor.thisRollSpdBuff += 30 + oh;
+          actor.thisRollAtkBuff += 2 + oh;
+          actor.thisRollAccBuff += 20 + oh;
+          notes.push(`⚡ ［刹那迅雷］自身に［帯電］(3ターン)！このターン速度+${30 + oh}・攻撃力+${2 + oh}・確定率+${20 + oh}%！`);
+        } else {
+          notes.push(`⚡ ［刹那迅雷］自身に［帯電］(3ターン)！`);
+        }
+        break;
+      }
+      case "091": {
+        if (!canReceiveDebuff(opp)) {
+          notes.push(`✨ ${opp.name}はデバフを無効化した！`);
+        } else {
+          opp.interstellarTurns += 1 + oh;
+          notes.push(`🌌 ［インターステラー］${opp.name}に${1 + oh}ターン速度-50＆スキルCT経過停止を付与！`);
+        }
+        break;
+      }
+      case "093": {
+        actor.flying = true;
+        if (!actor.meteorWingsUsed) {
+          actor.meteorWingsUsed = true;
+          actor.meteorWingsDropPending = true;
+          notes.push(`☄️ ［隕星の飛翼］次ターン開始まで［飛翔］（通常攻撃回避）＆次ターン開始時に落下6ダメージ！`);
+        } else {
+          notes.push(`☄️ ［隕星の飛翼］次ターン開始まで［飛翔］（通常攻撃回避）！`);
+        }
+        break;
+      }
+      case "094": {
+        const baseJob = DATA.getJob(opp.jobId);
+        const eff = getEffectiveStats(opp);
+        const boosted = [];
+        if (eff.atk > baseJob.atk || opp.atk > baseJob.atk || opp.thisRollAtkBuff > 0) boosted.push("atk");
+        if (eff.def > baseJob.def || opp.def > baseJob.def || opp.hellionDefActive) boosted.push("def");
+        if (eff.spd > baseJob.spd || opp.spd > baseJob.spd || opp.thisRollSpdBuff > 0 || opp.thousandWingsTurns > 0) boosted.push("spd");
+        if (eff.acc > baseJob.acc || opp.acc > baseJob.acc || opp.thisRollAccBuff > 0 || opp.activeLockonStacks > 0 || opp.pendingLockonStacks > 0) boosted.push("acc");
+        if (boosted.length === 0) {
+          notes.push(`🌑 ［エクリプス］${opp.name}に上昇しているステータスはなかった！`);
+        } else {
+          const pick = boosted[randInt(0, boosted.length - 1)];
+          const labelMap = { atk: "攻撃力", def: "防御力", spd: "速度", acc: "確定率" };
+          if (pick === "atk") {
+            if (opp.atk > baseJob.atk) opp.atk = baseJob.atk;
+            opp.thisRollAtkBuff = 0;
+            opp.inciteTurns = 0;
+            opp.goldRushTurns = 0;
+          } else if (pick === "def") {
+            if (opp.def > baseJob.def) opp.def = baseJob.def;
+            opp.hellionDefActive = false;
+            opp.goldRushTurns = 0;
+          } else if (pick === "spd") {
+            if (opp.spd > baseJob.spd) opp.spd = baseJob.spd;
+            opp.thisRollSpdBuff = 0;
+            opp.thousandWingsTurns = 0;
+            opp.thousandWingsSpd = 0;
+            opp.blazingFlameBuffTurns = 0;
+            opp.inciteTurns = 0;
+          } else if (pick === "acc") {
+            if (opp.acc > baseJob.acc) opp.acc = baseJob.acc;
+            opp.thisRollAccBuff = 0;
+            opp.activeLockonStacks = 0;
+            opp.pendingLockonStacks = 0;
+          }
+          notes.push(`🌑 ［エクリプス］${opp.name}の上昇した【${labelMap[pick]}】を解除し元に戻した！`);
+        }
+        break;
+      }
       default: {
         const ce = skillDef.customEffect;
         if (ce) {
@@ -1814,43 +1998,50 @@ window.MYOCT_ENGINE = (function () {
       const ninjaBonus = getNinjaSpeedBonus(actor, opp);
 
       // 026 コズミックインカージョン強化通常攻撃
-      if (actor.cosmicReady) {
+      if (opp.flying && opp.jobId !== "verify_dummy") {
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
+        notes.push(`🦅 ${opp.name}は［飛翔］中のため通常攻撃が当たらない！`);
+      } else if (actor.cosmicReady) {
         actionTitle = "026 コズミックインカージョン（強化通常攻撃）";
         const manaUsed = actor.mana;
         actor.mana = 0;
         actor.totalManaSpent += manaUsed;
         actor.cosmicReady = false;
-        const dmgVal = aStats.atk + ceil(manaUsed * 1.3) + archerBonus + ninjaBonus;
-        const acc = Math.min(70, aStats.spd * manaUsed);
-        const hitOk = resolveAttackHit(state, actor, opp, { isMelee: false, overrideAcc: acc, isAttackSkill: true }, notes);
-        if (hitOk) {
-          const res = applyDamage(state, opp, dmgVal, { isSkillDamage: true, attacker: actor }, notes);
-          if (res.totalAfterDef > 0) applyOnHitJobPassives(actor, opp, res.hpDamage, res.totalAfterDef, true, false, notes);
+        if (!tryTriggerVoid(state, opp, notes, actionTitle)) {
+          const dmgVal = aStats.atk + ceil(manaUsed * 1.3) + archerBonus + ninjaBonus;
+          const acc = Math.min(70, aStats.spd * manaUsed);
+          const hitOk = resolveAttackHit(state, actor, opp, { isMelee: false, overrideAcc: acc, isAttackSkill: true }, notes);
+          if (hitOk) {
+            const res = applyDamage(state, opp, dmgVal, { isSkillDamage: true, attacker: actor }, notes);
+            if (res.totalAfterDef > 0) applyOnHitJobPassives(actor, opp, res.hpDamage, res.totalAfterDef, true, false, notes);
+          }
         }
       } else {
         actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
-        const hits = (actor.scytheActive || actor.godsWarriorActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
-        const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.phantomTwinActive) ? true : !job.isRanged;
-        const wingBonus = actor.thousandWingsAtkReady ? ceil(aStats.spd * 0.05) : 0;
-        if (actor.thousandWingsAtkReady) actor.thousandWingsAtkReady = false;
-        let totalHp = 0;
-        let totalAfter = 0;
+        if (!tryTriggerVoid(state, opp, notes, actionTitle)) {
+          const hits = (actor.scytheActive || actor.godsWarriorActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
+          const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.phantomTwinActive) ? true : !job.isRanged;
+          const wingBonus = actor.thousandWingsAtkReady ? ceil(aStats.spd * 0.05) : 0;
+          if (actor.thousandWingsAtkReady) actor.thousandWingsAtkReady = false;
+          let totalHp = 0;
+          let totalAfter = 0;
 
-        for (let h = 0; h < hits; h++) {
-          const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
-          if (hitOk) {
-            const extra = archerBonus + ninjaBonus + wingBonus;
-            const res = applyDamage(state, opp, aStats.atk + extra, {
-              ignoreDef: job.ignoreDef || 0,
-              isSkillDamage: false,
-              attacker: actor
-            }, notes);
-            totalHp += res.hpDamage;
-            totalAfter += res.totalAfterDef;
+          for (let h = 0; h < hits; h++) {
+            const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
+            if (hitOk) {
+              const extra = archerBonus + ninjaBonus + wingBonus;
+              const res = applyDamage(state, opp, aStats.atk + extra, {
+                ignoreDef: job.ignoreDef || 0,
+                isSkillDamage: false,
+                attacker: actor
+              }, notes);
+              totalHp += res.hpDamage;
+              totalAfter += res.totalAfterDef;
+            }
           }
-        }
-        if (totalAfter > 0) {
-          applyOnHitJobPassives(actor, opp, totalHp, totalAfter, true, false, notes);
+          if (totalAfter > 0) {
+            applyOnHitJobPassives(actor, opp, totalHp, totalAfter, true, false, notes);
+          }
         }
       }
 
@@ -1960,9 +2151,14 @@ window.MYOCT_ENGINE = (function () {
           actor.nextSkillNegatedStacks -= 1;
           notes.push(`🗡️ ［呪われし刃］の呪いによりスキル効果が無効化された！`);
         } else if (actor.hp > 0) {
-          executeSkillEffect(state, playerIdx, skillDef, slot, action.extraTarget, notes, false);
-          // 010 龍臨 follow-up
-          if (skillDef.id !== "010") triggerDragonFollowup(state, actor, opp, notes);
+          const affectsOpp = (skillDef.category === "attack" || skillDef.category === "obstruction") && skillDef.id !== "088";
+          if (affectsOpp && tryTriggerVoid(state, opp, notes, skillDef.name)) {
+            // Negated by opponent's 092 虚無
+          } else {
+            executeSkillEffect(state, playerIdx, skillDef, slot, action.extraTarget, notes, false);
+            // 010 龍臨 follow-up
+            if (skillDef.id !== "010") triggerDragonFollowup(state, actor, opp, notes);
+          }
         }
 
         // Cooldown (056 increases CT per cycle; 047 Overheat adds +1 to CT; 073 resets CT if enough mana for next cast)
@@ -1997,7 +2193,7 @@ window.MYOCT_ENGINE = (function () {
 
         // 041 悪魔の霧 random transformation
         if (slot.devilMistTransform && !slot.exiled) {
-          const pool = DATA.NUMBERED_SKILLS.filter((s) => !["050", "059", "064"].includes(s.id));
+          const pool = DATA.NUMBERED_SKILLS.filter((s) => !["050", "059", "064", "084", "092"].includes(s.id));
           const next = pool[randInt(0, pool.length - 1)];
           slot.skillId = next.id;
           slot.revealed = true;
@@ -2060,22 +2256,31 @@ window.MYOCT_ENGINE = (function () {
     }
 
     // Cooldown tick, 081 つらら落とし charge, 080 氷結 payoff, 083 アイスメルティング, & 065 放火 countdown
+    const ctFrozen = actor.interstellarTurns > 0 && actor.frankensteinActiveTurns <= 0;
+    let showedCtFrozenNote = false;
     for (const sl of [...actor.initialSlots, ...actor.drawnSlots]) {
       if (sl.justUsedThisRoll) {
         sl.justUsedThisRoll = false;
       } else if (sl.cdRemaining > 0) {
-        const step = (sl.externalCt && actor.iceMeltingStacks > 0) ? (1 + actor.iceMeltingStacks) : 1;
-        const consumed = Math.min(sl.cdRemaining, step);
-        sl.cdRemaining -= consumed;
-        if (sl.skillId !== "081" && consumed > 0) {
-          actor.icicleAtkBonus += consumed;
-          actor.icicleAcc = Math.min(100, actor.icicleAcc + 5 * consumed);
-        }
-        if (sl.cdRemaining === 0) {
-          sl.externalCt = false;
-          if (sl.frozenByIce) {
-            sl.frozenByIce = false;
-            sl.halfNextCt = true;
+        if (ctFrozen) {
+          if (!showedCtFrozenNote) {
+            showedCtFrozenNote = true;
+            endNotes.push(`🌌 ［インターステラー］によりこのターンはスキルCTが経過しなかった！`);
+          }
+        } else {
+          const step = (sl.externalCt && actor.iceMeltingStacks > 0) ? (1 + actor.iceMeltingStacks) : 1;
+          const consumed = Math.min(sl.cdRemaining, step);
+          sl.cdRemaining -= consumed;
+          if (sl.skillId !== "081" && consumed > 0) {
+            actor.icicleAtkBonus += consumed;
+            actor.icicleAcc = Math.min(100, actor.icicleAcc + 5 * consumed);
+          }
+          if (sl.cdRemaining === 0) {
+            sl.externalCt = false;
+            if (sl.frozenByIce) {
+              sl.frozenByIce = false;
+              sl.halfNextCt = true;
+            }
           }
         }
       }
@@ -2106,6 +2311,8 @@ window.MYOCT_ENGINE = (function () {
         actor.blazingFlameDebuffTurns = 0;
         actor.blindTurns = 0;
         actor.kickAccDebuffTurns = 0;
+        actor.chargedTurns = 0;
+        actor.interstellarTurns = 0;
         actor.maxHp += 10;
         healPlayer(actor, 10, endNotes);
         for (const sl of [...actor.initialSlots, ...actor.drawnSlots]) {
@@ -2222,6 +2429,8 @@ window.MYOCT_ENGINE = (function () {
     if (actor.blazingFlameDebuffTurns > 0) actor.blazingFlameDebuffTurns -= 1;
     if (actor.blindTurns > 0) actor.blindTurns -= 1;
     if (actor.kickAccDebuffTurns > 0) actor.kickAccDebuffTurns -= 1;
+    if (actor.chargedTurns > 0) actor.chargedTurns -= 1;
+    if (actor.interstellarTurns > 0) actor.interstellarTurns -= 1;
     if (actor.freeWillTurns > 0) actor.freeWillTurns -= 1;
     if (actor.nonEuclideanTurns > 0) actor.nonEuclideanTurns -= 1;
     actor.scytheDiscardPenalty = false;
@@ -2244,7 +2453,7 @@ window.MYOCT_ENGINE = (function () {
       if (actor.meditationTurns === 0) {
         endNotes.push(`🧘 ［瞑想］完了！ランダムな［除去］スキル2つ発動！`);
         const removePool = DATA.getPoolSkills().filter(
-          (s) => s.tags.includes("除去") && !["034", "050", "059", "064"].includes(s.id)
+          (s) => s.tags.includes("除去") && !["034", "050", "059", "064", "084", "092"].includes(s.id)
         );
         for (let k = 0; k < 2 && removePool.length > 0 && opp.hp > 0 && actor.hp > 0; k++) {
           const picked = removePool[randInt(0, removePool.length - 1)];
@@ -2271,6 +2480,19 @@ window.MYOCT_ENGINE = (function () {
         actor.mana = 0;
         actor.hellGateStacks = 0;
         endNotes.push(`🔥 地獄門が閉じた。`);
+      }
+    }
+
+    // 089 稲妻 end-of-roll lightning (1 fixed dmg + 2 turns ［帯電］)
+    if (actor.lightningTurns > 0 && state.phase === "battle" && actor.hp > 0 && opp.hp > 0) {
+      actor.lightningTurns -= 1;
+      if (!tryTriggerVoid(state, opp, endNotes, "089 稲妻")) {
+        endNotes.push(`⚡ ［稲妻］落雷！（1固定ダメージ）`);
+        applyDamage(state, opp, 1, { fixedDamage: true, isSkillDamage: true, attacker: actor }, endNotes);
+        if (opp.hp > 0 && canReceiveDebuff(opp)) {
+          opp.chargedTurns = Math.max(opp.chargedTurns, 2);
+          endNotes.push(`⚡ ${opp.name}に［帯電］(2ターン)を付与！`);
+        }
       }
     }
 
@@ -2302,16 +2524,28 @@ window.MYOCT_ENGINE = (function () {
       }
     }
 
-    // Mana regen (+1) at end of own roll (shield now halves at start of next own turn!)
-    gainMana(state, actor, 1, false, endNotes);
+    // Mana regen (+1, or +2 for 神官) at end of own roll (shield now halves at start of next own turn!)
+    gainMana(state, actor, actor.jobId === "priest" ? 2 : 1, false, endNotes);
+    // 092 虚無 penalty: first 3 own turns, -1 mana per turn (private log so it stays secret)
+    if (actor.turn <= 3 && !state.settings.verifyMode && actor.drawnSlots.some((s) => s.skillId === "092" && !s.exiled)) {
+      actor.mana = Math.max(0, actor.mana - 1);
+      addLog(state, {
+        type: "system",
+        privateTo: playerIdx,
+        text: `🕳️ ［092 虚無］ペナルティ：マナ-1（戦闘開始${actor.turn}/3ターン目）`
+      });
+    }
     actor.goldenTrainAcc = Math.min(100, actor.goldenTrainAcc + 5);
 
     // Transition flags
     actor.attackedLastRoll = actor.attackedThisRoll;
     actor.attackedThisRoll = false;
+    actor.usedSacredPrayerLastRoll = actor.usedSacredPrayerThisRoll;
+    actor.usedSacredPrayerThisRoll = false;
     actor.bonusActionAvailable = false;
     actor.usedBonusActionThisRoll = false;
     actor.thisRollAtkBuff = 0;
+    actor.thisRollSpdBuff = 0;
     actor.thisRollAccBuff = 0;
     actor.crimsonUsesThisRoll = 0;
     if (actor.pendingLockonStacks > 0) {

@@ -490,6 +490,12 @@
     if (p.blazingFlameDebuffTurns > 0) tags.push(`🔥 烈火弱体(残${p.blazingFlameDebuffTurns})`);
     if (p.blindTurns > 0) tags.push(`🌑 失明(残${p.blindTurns})`);
     if (p.kickAccDebuffTurns > 0) tags.push(`🦵 確定率-10%(残${p.kickAccDebuffTurns})`);
+    if (p.chargedTurns > 0) tags.push(`⚡ 帯電(被ダメ+5・残${p.chargedTurns})`);
+    if (p.koraTransferPending) tags.push(`⚡ 劫羅来雷待機`);
+    if (p.lightningTurns > 0) tags.push(`⚡ 稲妻(残${p.lightningTurns})`);
+    if (p.interstellarTurns > 0) tags.push(`🌌 インターステラー(速度-50/CT停止・残${p.interstellarTurns})`);
+    if (p.flying) tags.push(`🦅 飛翔(通常攻撃回避)`);
+    if (p.usedSacredPrayerLastRoll) tags.push(`🙏 祈り連携待機`);
     if (p.silenceTurns > 0) tags.push(`🔇 静寂(残${p.silenceTurns})`);
     if (p.healBlockTurns > 0) tags.push(`💀 回復無効(残${p.healBlockTurns})`);
     if (p.purityImmuneTurns > 0) tags.push(`🕊️ 聖潔(残${p.purityImmuneTurns})`);

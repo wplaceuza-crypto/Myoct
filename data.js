@@ -219,6 +219,24 @@ window.MYOCT_DATA = (function () {
       initialSkills: ["init_crush", "init_kick"]
     },
     {
+      id: "priest",
+      name: "神官",
+      weapon: "祈り",
+      icon: "🙏",
+      hp: 30,
+      atk: 3,
+      def: 0,
+      spd: 90,
+      acc: 30,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "祈り",
+      passiveDesc: "毎ターン、さらにマナ+1。初期スキルが強力！",
+      initialSkills: ["init_sacred_prayer", "init_sacred_mace"]
+    },
+    {
       id: "verify_dummy",
       name: "検証用ダミー",
       weapon: "サンドバッグ",
@@ -390,6 +408,29 @@ window.MYOCT_DATA = (function () {
       tags: [],
       isMelee: true,
       desc: "相手に攻撃力+3のダメージを与える。このスキルで相手が10ダメージ以上受けた時、相手の確定率を1ターンの間-10%する。"
+    },
+    {
+      id: "init_sacred_prayer",
+      no: "初期",
+      name: "神聖な祈り",
+      category: "buff",
+      categoryLabel: "回復",
+      cost: 2,
+      cd: 2,
+      tags: [],
+      desc: "自分の体力を4回復し、シールドを2得る。"
+    },
+    {
+      id: "init_sacred_mace",
+      no: "初期",
+      name: "神聖なメイス",
+      category: "attack",
+      categoryLabel: "神聖",
+      cost: 5,
+      cd: 3,
+      tags: [],
+      isMelee: true,
+      desc: "5のダメージを与える。前のターンに神聖な祈りを使ったなら現在体力40%分の追加ダメージ。"
     }
   ];
 
@@ -823,7 +864,47 @@ window.MYOCT_DATA = (function () {
     {
       id: "086", no: "086", name: "密告", category: "obstruction", categoryLabel: "妨害スキル",
       cost: 0, cd: 0, tags: ["除去"],
-      desc: "相手が前回のターンで攻撃を行わなかった場合、相手の速度を永続で-20する。［除去］"
+      desc: "相手が前回のターンで攻撃を行わなかった場合、相手の速度を永続で-20する。ペナルティ：戦闘開始から3ターンは使用できない。［除去］"
+    },
+    {
+      id: "087", no: "087", name: "轟雷", category: "attack", categoryLabel: "妨害・ATK",
+      cost: 3, cd: 2, tags: [], isMelee: false,
+      desc: "［攻撃力60%］のダメージを与え、1回被ダメ+5するデバフ状態［帯電］を3ターン付与する。相手がすでに［帯電］なら確定率+30%。"
+    },
+    {
+      id: "088", no: "088", name: "劫羅来雷", category: "obstruction", categoryLabel: "妨害",
+      cost: 5, cd: 4, tags: [],
+      desc: "自身を2ターン、1回被ダメ+5の［帯電］状態にする。次ターンのはじめに自身が［帯電］状態なら、自身の［帯電］を相手に必ず移し、このターン確定率+30%。"
+    },
+    {
+      id: "089", no: "089", name: "稲妻", category: "attack", categoryLabel: "妨害・多段階ATK",
+      cost: 10, cd: 0, tags: ["除去"], isMelee: false,
+      desc: "3ターンの間、ターンの終わりに雷を落として1の固定ダメージを与え、1回被ダメ+5する［帯電］状態を2ターン与える。［除去］"
+    },
+    {
+      id: "090", no: "090", name: "刹那迅雷", category: "buff", categoryLabel: "自己強化",
+      cost: 7, cd: 5, tags: ["即効"],
+      desc: "3ターン、自分を1回被ダメ+5するデバフ状態［帯電］にする。このターン、速度+30・攻撃力+2・確定率+20%。［即効］"
+    },
+    {
+      id: "091", no: "091", name: "インターステラー", category: "obstruction", categoryLabel: "妨害",
+      cost: 5, cd: 5, tags: [],
+      desc: "1ターン相手に速度-50を与え、そのターン相手のスキルクールタイムは経過しない。"
+    },
+    {
+      id: "092", no: "092", name: "虚無", category: "special", categoryLabel: "速攻・自動",
+      cost: 0, cd: 0, tags: ["自動発動", "除去"],
+      desc: "相手から影響を受けると相手のターンでも自動発動し、1回そのダメージや効果を無効にする。ペナルティ：戦闘開始時3ターン、毎ターンマナ-1。［除去］"
+    },
+    {
+      id: "093", no: "093", name: "隕星の飛翼", category: "defense", categoryLabel: "跳躍",
+      cost: 2, cd: 4, tags: [],
+      desc: "次ターンのはじめまで［飛翔］（通常攻撃が当たらない）となる。初めて使用した時のみ、次ターンのはじめに落下して6ダメージを与える。"
+    },
+    {
+      id: "094", no: "094", name: "エクリプス", category: "obstruction", categoryLabel: "妨害",
+      cost: 5, cd: 3, tags: [],
+      desc: "相手の上昇したステータスをランダムに一つ解除し、元に戻す。"
     }
   ];
 
