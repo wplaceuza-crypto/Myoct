@@ -68,8 +68,9 @@ window.MYOCT_ENGINE = (function () {
       crimsonUsesThisRoll: 0, // 073 レインオブクリムゾン
       extraTurnQueued: 0, // 076a 崩壊-Ω
       phantomTwinActive: false, // 076b ファントム・ツイン
-      thousandWingsTurns: 0, // 077 千星を漕ぐ翼
+      thousandWingsTurns: 0, // 078 千星を漕ぐ翼
       thousandWingsSpd: 0,
+      thousandWingsBaseSpd: 80, // Starts at 80, -10 per own turn (min 0)
       thousandWingsAtkReady: false,
       kickAccDebuffTurns: 0, // 強蹴 (-10% ACC for 1 turn)
       godsWarriorActive: false, // 079 ゴッズウォリアー
@@ -1481,7 +1482,13 @@ window.MYOCT_ENGINE = (function () {
       }
       case "055": {
         const dmgVal = ceil(aStats.atk * 3);
-        dealSkillAttack(dmgVal, 1, { isMelee: false, overrideAcc: clamp(actor.goldenTrainAcc, 0, 100), ignoreSpeed: true });
+        const accVal = clamp(actor.goldenTrainAcc, 0, 100);
+        dealSkillAttack(dmgVal, 1, {
+          isMelee: false,
+          overrideAcc: accVal,
+          ignoreSpeed: true,
+          guaranteed100: accVal >= 100
+        });
         break;
       }
       case "056": {
@@ -1643,7 +1650,7 @@ window.MYOCT_ENGINE = (function () {
       }
       case "074": {
         const lowHp = opp.hp <= ceil(opp.maxHp * 0.2);
-        dealSkillAttack(10, 1, { isMelee: false, guaranteed100: lowHp });
+        dealSkillAttack(10, 1, { isMelee: false, guaranteed100: lowHp, pierceAll: false });
         break;
       }
       case "075": {
@@ -1682,10 +1689,11 @@ window.MYOCT_ENGINE = (function () {
       }
       case "078":
         if (canReceiveBuff(actor)) {
+          const boost = Math.max(0, actor.thousandWingsBaseSpd);
           actor.thousandWingsTurns = 2 + oh;
-          actor.thousandWingsSpd = 80;
+          actor.thousandWingsSpd = boost;
           actor.thousandWingsAtkReady = true;
-          notes.push(`🪶 ［千星を漕ぐ翼］速度+80！次自ターンの通常攻撃に速度5%加算！`);
+          notes.push(`🪶 ［千星を漕ぐ翼］速度+${boost}！次自ターンの通常攻撃に速度5%加算！`);
         }
         break;
       case "079":
@@ -2282,7 +2290,8 @@ window.MYOCT_ENGINE = (function () {
       actor.mana = Math.max(0, actor.mana - 1);
     }
 
-    // 077 千星を漕ぐ翼 decay (-10 SPD per turn, expires after next turn end)
+    // 078 千星を漕ぐ翼: every own turn base speed boost decays by -10 (min 0), and active buff ticks down
+    actor.thousandWingsBaseSpd = Math.max(0, actor.thousandWingsBaseSpd - 10);
     if (actor.thousandWingsTurns > 0) {
       actor.thousandWingsTurns -= 1;
       if (actor.thousandWingsTurns === 0) {

@@ -893,6 +893,7 @@
       let extraNote = "";
       if (def.id === "055") extraNote = ` [現在固有確定率:${actor.goldenTrainAcc}%]`;
       if (def.id === "051") extraNote = ` [現在威力:${actor.skillDamageTaken + 3}]`;
+      if (def.id === "078") extraNote = ` [現在速度上昇量:+${actor.thousandWingsBaseSpd}]`;
       if (def.id === "081") extraNote = ` [現在威力:${actor.icicleAtkBonus} / 固有確定率:${actor.icicleAcc}%]`;
       if (sl.halfNextCt) extraNote += ` [❄️次回CT半減]`;
       if (sl.arsonTurns > 0) extraNote += ` [🔥放火中:発動で最大体力-5 / 残${sl.arsonTurns}T未発動で除外]`;
