@@ -929,6 +929,25 @@ window.MYOCT_ENGINE = (function () {
     return Math.max(0, ceil((aStats.spd - dStats.spd) / 10));
   }
 
+  function clearEquippedWeapons(player, notes = null, except = null) {
+    const removed = [];
+    if (except !== "scythe" && player.scytheActive) {
+      player.scytheActive = false;
+      removed.push("大鎌");
+    }
+    if (except !== "phantom_twin" && player.phantomTwinActive) {
+      player.phantomTwinActive = false;
+      removed.push("双剣");
+    }
+    if (except !== "gods_warrior" && player.godsWarriorActive) {
+      player.godsWarriorActive = false;
+      removed.push("大剣");
+    }
+    if (notes && removed.length > 0) {
+      notes.push(`🔄 装備中だった［${removed.join("・")}］が上書き解除された！`);
+    }
+  }
+
   function clearSpecialStates(target, maxToClear = Infinity, resetStatBuffs = false) {
     let cleared = 0;
     const checks = [
@@ -1300,6 +1319,7 @@ window.MYOCT_ENGINE = (function () {
       case "014": {
         applyDamage(state, actor, 5, { fixedDamage: true, isSkillDamage: true, isSelfSkill: true }, notes);
         if (actor.hp > 0) {
+          clearEquippedWeapons(actor, notes, "scythe");
           actor.scytheActive = true;
           notes.push(`🩸 武器が［大鎌］に変化！（攻撃×1.2+1、速度+25、確定+25%、毎ロル体力-2）`);
         }
@@ -1724,7 +1744,17 @@ window.MYOCT_ENGINE = (function () {
         const tmpJob = actor.normalAttackJobId || actor.jobId;
         actor.normalAttackJobId = opp.normalAttackJobId || opp.jobId;
         opp.normalAttackJobId = tmpJob;
-        notes.push(`🔄 攻撃力と通常攻撃を入れ替えた！（${actor.name}:${oldMyAtk}→${actor.atk} / ${opp.name}:${oldOppAtk}→${opp.atk}）`);
+        // Swap equipped special weapons too so weapon-changing skills overwrite cleanly
+        const tmpScythe = actor.scytheActive;
+        const tmpTwin = actor.phantomTwinActive;
+        const tmpGods = actor.godsWarriorActive;
+        actor.scytheActive = opp.scytheActive;
+        actor.phantomTwinActive = opp.phantomTwinActive;
+        actor.godsWarriorActive = opp.godsWarriorActive;
+        opp.scytheActive = tmpScythe;
+        opp.phantomTwinActive = tmpTwin;
+        opp.godsWarriorActive = tmpGods;
+        notes.push(`🔄 攻撃力と通常攻撃・装備武器を入れ替えた！（${actor.name}:${oldMyAtk}→${actor.atk} / ${opp.name}:${oldOppAtk}→${opp.atk}）`);
         if (actor.atk > oldMyAtk) {
           actor.spd += 10 + oh;
           actor.flatDmgBonus += 1 + oh;
@@ -1764,6 +1794,7 @@ window.MYOCT_ENGINE = (function () {
         break;
       case "077": {
         if (!actor.phantomTwinActive) {
+          clearEquippedWeapons(actor, notes, "phantom_twin");
           actor.phantomTwinActive = true;
           actor.atk = 6;
           notes.push(`⚔️ ［双剣］を装備！（基礎攻撃力6・通常攻撃2回攻撃・毎ターンマナ-1）`);
@@ -1786,6 +1817,7 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       case "079":
+        clearEquippedWeapons(actor, notes, "gods_warrior");
         actor.godsWarriorActive = true;
         actor.godsWarriorPenalty += 1;
         notes.push(`⚔️ ［大剣］を装備！（攻撃力10・防御+1・毎ターン体力+3 / 毎ターン最大体力-1）`);
