@@ -496,6 +496,8 @@
     if (p.koraTransferPending) tags.push(`⚡ 劫羅来雷待機`);
     if (p.lightningTurns > 0) tags.push(`⚡ 稲妻(残${p.lightningTurns})`);
     if (p.interstellarTurns > 0) tags.push(`🌌 インターステラー(速度-50/CT停止・残${p.interstellarTurns})`);
+    if (p.solarEclipseTurns > 0) tags.push(`🌑 日蝕(速度-${p.solarEclipseSpdPenalty}・残${p.solarEclipseTurns})`);
+    if (p.greatMistakeTurns > 0) tags.push(`🩸 大いなる過ち(残${p.greatMistakeTurns})`);
     if (p.flying) tags.push(`🦅 飛翔(通常攻撃回避)`);
     if (p.usedSacredPrayerLastRoll) tags.push(`🙏 祈り連携待機`);
     if (p.silenceTurns > 0) tags.push(`🔇 静寂(残${p.silenceTurns})`);

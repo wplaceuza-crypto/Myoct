@@ -126,6 +126,9 @@ window.MYOCT_ENGINE = (function () {
       flying: false, // 093 隕星の飛翼［飛翔］
       meteorWingsUsed: false,
       meteorWingsDropPending: false,
+      solarEclipseTurns: 0, // 097 日蝕
+      solarEclipseSpdPenalty: 0,
+      greatMistakeTurns: 0, // 098 大いなる過ち
       activeLockonStacks: 0,
       pendingLockonStacks: 0,
       activeArcherCharge: false,
@@ -561,6 +564,7 @@ window.MYOCT_ENGINE = (function () {
       if (p.kickAccDebuffTurns > 0 && p.freeWillTurns <= 0) acc -= 10;
       if (p.gravityTurns > 0) spd -= ceil(p.maxHp / 5);
       if (p.interstellarTurns > 0) spd -= 50;
+      if (p.solarEclipseTurns > 0 && p.solarEclipseSpdPenalty > 0) spd -= p.solarEclipseSpdPenalty;
       if (p.propagandaTurns > 0) spd = ceil(spd * 0.75);
       if (p.blazingFlameDebuffTurns > 0) spd = ceil(spd * 0.7);
       if (p.cosmicSlowStacks > 0) {
@@ -1080,6 +1084,9 @@ window.MYOCT_ENGINE = (function () {
     }
     if (def.id === "086" && p.turn < 3) {
       return { ok: false, reason: `戦闘開始から3ターンは使用不可(現在${p.turn})` };
+    }
+    if (def.id === "098" && !opp.attackedLastRoll) {
+      return { ok: false, reason: "相手が前ロルに攻撃していないため不可" };
     }
     return { ok: true };
   }
@@ -2012,7 +2019,7 @@ window.MYOCT_ENGINE = (function () {
         const lowered = [];
         if (eff.atk < baseJob.atk || actor.atk < baseJob.atk || actor.parrotDebuffs.some((d) => d.stat === "atk") || actor.courtPenaltyMult < 1) lowered.push("atk");
         if (eff.def < baseJob.def || actor.def < baseJob.def || actor.warriorDefDebuffTurns > 0 || actor.parrotDebuffs.some((d) => d.stat === "def") || actor.courtPenaltyMult < 1) lowered.push("def");
-        if (eff.spd < baseJob.spd || actor.spd < baseJob.spd || actor.gravityTurns > 0 || actor.interstellarTurns > 0 || actor.propagandaTurns > 0 || actor.blazingFlameDebuffTurns > 0 || actor.cosmicSlowStacks > 0 || actor.parrotDebuffs.some((d) => d.stat === "spd") || actor.courtPenaltyMult < 1) lowered.push("spd");
+        if (eff.spd < baseJob.spd || actor.spd < baseJob.spd || actor.gravityTurns > 0 || actor.interstellarTurns > 0 || actor.solarEclipseTurns > 0 || actor.propagandaTurns > 0 || actor.blazingFlameDebuffTurns > 0 || actor.cosmicSlowStacks > 0 || actor.parrotDebuffs.some((d) => d.stat === "spd") || actor.courtPenaltyMult < 1) lowered.push("spd");
         if (eff.acc < baseJob.acc || actor.acc < baseJob.acc || actor.blindTurns > 0 || actor.kickAccDebuffTurns > 0 || actor.parrotDebuffs.some((d) => d.stat === "acc") || actor.courtPenaltyMult < 1) lowered.push("acc");
 
         const restoreStat = (st) => {
@@ -2027,6 +2034,7 @@ window.MYOCT_ENGINE = (function () {
             if (actor.spd < baseJob.spd) actor.spd = baseJob.spd;
             actor.gravityTurns = 0;
             actor.interstellarTurns = 0;
+            actor.solarEclipseSpdPenalty = 0;
             actor.propagandaTurns = 0;
             actor.blazingFlameDebuffTurns = 0;
             actor.cosmicSlowStacks = 0;
@@ -2061,6 +2069,33 @@ window.MYOCT_ENGINE = (function () {
         actor.dragonSlayerStrikePending = false;
         actor.dragonSlayerStrikeReady = false;
         notes.push(`🐉 ［大斧槍］を装備！（攻撃力8・1回攻撃・通常攻撃CT1 / 何もせず終了した次ターンに［龍殺し］発動可）`);
+        break;
+      }
+      case "097": {
+        const myPen = ceil(calcFinalAccuracy(actor, opp) / 3);
+        const oppPen = ceil(calcFinalAccuracy(opp, actor) / 3);
+        const dur = 4 + oh;
+        actor.solarEclipseTurns += dur;
+        actor.solarEclipseSpdPenalty = Math.max(actor.solarEclipseSpdPenalty, myPen);
+        if (canReceiveDebuff(opp)) {
+          opp.solarEclipseTurns += dur;
+          opp.solarEclipseSpdPenalty = Math.max(opp.solarEclipseSpdPenalty, oppPen);
+          notes.push(`🌑 ［日蝕］${dur}ターンの間、双方に現在体力5%継続ダメージ＆速度低下（${actor.name}:-${myPen} / ${opp.name}:-${oppPen}）！`);
+        } else {
+          notes.push(`🌑 ［日蝕］${dur}ターンの間、${actor.name}に現在体力5%継続ダメージ＆速度-${myPen}（${opp.name}はデバフ無効）！`);
+        }
+        break;
+      }
+      case "098": {
+        if (!opp.attackedLastRoll) {
+          notes.push(`🩸 ［大いなる過ち］相手は前ロールに攻撃していなかったため不発！`);
+        } else if (!canReceiveDebuff(opp)) {
+          notes.push(`✨ ${opp.name}はデバフを無効化した！`);
+        } else {
+          const dur = 4 + oh;
+          opp.greatMistakeTurns += dur;
+          notes.push(`🩸 ［大いなる過ち］${opp.name}に${dur}ターンの間、毎ターン2固定ダメージ（終了時1d2で2なら1ターン回復無効）！`);
+        }
         break;
       }
       default: {
@@ -2463,6 +2498,9 @@ window.MYOCT_ENGINE = (function () {
         actor.kickAccDebuffTurns = 0;
         actor.chargedTurns = 0;
         actor.interstellarTurns = 0;
+        actor.solarEclipseTurns = 0;
+        actor.solarEclipseSpdPenalty = 0;
+        actor.greatMistakeTurns = 0;
         actor.maxHp += 10;
         healPlayer(actor, 10, endNotes);
         for (const sl of [...actor.initialSlots, ...actor.drawnSlots]) {
@@ -2642,6 +2680,31 @@ window.MYOCT_ENGINE = (function () {
         if (opp.hp > 0 && canReceiveDebuff(opp)) {
           opp.chargedTurns = Math.max(opp.chargedTurns, 2);
           endNotes.push(`⚡ ${opp.name}に［帯電］(2ターン)を付与！`);
+        }
+      }
+    }
+
+    // 097 日蝕 end-of-roll 5% current HP damage
+    if (actor.solarEclipseTurns > 0 && state.phase === "battle" && actor.hp > 0) {
+      actor.solarEclipseTurns -= 1;
+      const dot = Math.max(1, ceil(actor.hp * 0.05));
+      endNotes.push(`🌑 ［日蝕］継続ダメージ！（現在体力の5% = ${dot}）`);
+      applyDamage(state, actor, dot, { fixedDamage: true, isSkillDamage: true, isSelfSkill: false }, endNotes);
+      if (actor.solarEclipseTurns === 0) actor.solarEclipseSpdPenalty = 0;
+    }
+
+    // 098 大いなる過ち end-of-roll 2 fixed damage + 1d2 heal block on expiry
+    if (actor.greatMistakeTurns > 0 && state.phase === "battle" && actor.hp > 0) {
+      actor.greatMistakeTurns -= 1;
+      endNotes.push(`🩸 ［大いなる過ち］継続ダメージ！（2固定ダメージ）`);
+      applyDamage(state, actor, 2, { fixedDamage: true, isSkillDamage: true, isSelfSkill: false }, endNotes);
+      if (actor.greatMistakeTurns === 0 && actor.hp > 0) {
+        const r = randInt(1, 2);
+        if (r === 2 && canReceiveDebuff(actor)) {
+          actor.healBlockTurns += 1;
+          endNotes.push(`🩸 ［大いなる過ち］終了判定 1d2→[2]！${actor.name}に1ターン回復無効を付与！`);
+        } else {
+          endNotes.push(`🩸 ［大いなる過ち］終了判定 1d2→[${r}]（回復無効なし）`);
         }
       }
     }
