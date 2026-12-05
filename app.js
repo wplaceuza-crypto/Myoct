@@ -9,7 +9,7 @@
   let myPlayerIdx = 0; // In local mode, switches dynamically or pinned via localViewMode
   let localSetupTab = 0;
   let localViewMode = "auto"; // "auto" | "p0" | "p1"
-  let lobbyVerifyMode = false; // Lobby toggle: Normal vs Verification mode
+  let lobbyMode = "normal"; // "normal" | "free" | "verify"
   let spectatorCount = 0;
 
   let hostAuthState = null; // Authoritative state (used by host & local)
@@ -175,18 +175,20 @@
       else if (statusType === "waiting" || statusType === "connecting") setConnBadge("接続待機中", "badge-warn");
       else if (statusType === "error") setConnBadge("エラー/切断", "badge-err");
     },
-    onConnected({ mode, playerIdx, verifyMode }) {
+    onConnected({ mode, playerIdx, gameMode, verifyMode, freeDeckMode }) {
       sessionMode = mode;
       myPlayerIdx = playerIdx;
       selectedMulligan.clear();
       const myName = ($("input-player-name").value || "").trim() || (playerIdx === 0 ? "プレイヤー1" : "プレイヤー2");
-      const isVerify = !!verifyMode;
+      const isVerify = !!verifyMode || gameMode === "verify";
+      const isFree = !!freeDeckMode || gameMode === "free";
 
       if (mode === "local") {
-        setConnBadge(isVerify ? "🧪 検証(ローカル)" : "ローカル2人対戦", "badge-ok");
+        setConnBadge(isVerify ? "🧪 検証(ローカル)" : isFree ? "🃏 自由編成(ローカル)" : "ローカル2人対戦", "badge-ok");
         hostAuthState = ENG.createGameState({
           hideSecretInfo: false,
           verifyMode: isVerify,
+          freeDeckMode: isFree,
           p0Name: myName,
           p1Name: "プレイヤー2"
         });
@@ -196,13 +198,14 @@
         hostAuthState = ENG.createGameState({
           hideSecretInfo: true,
           verifyMode: isVerify,
+          freeDeckMode: isFree,
           p0Name: myName,
           p1Name: "ゲスト"
         });
         // Wait for guest handshake to verify mode match before syncing
       } else if (mode === "guest") {
         // Send our player name & mode to host for anti-cheat verification
-        NET.send({ type: "hello", name: myName, verifyMode: isVerify });
+        NET.send({ type: "hello", name: myName, verifyMode: isVerify, freeDeckMode: isFree });
       } else if (mode === "spectator") {
         setConnBadge("👁 観戦中（秘匿）", "badge-info");
         updateSpectatorBadge(1);
@@ -228,10 +231,10 @@
       if (!msg || !msg.type) return;
       if (sessionMode === "host") {
         if (msg.type === "hello" && hostAuthState) {
-          if (!!msg.verifyMode !== !!hostAuthState.settings.verifyMode) {
+          if (!!msg.verifyMode !== !!hostAuthState.settings.verifyMode || !!msg.freeDeckMode !== !!hostAuthState.settings.freeDeckMode) {
             NET.send({
               type: "reject",
-              message: "モードが一致しません！（通常モードと検証モードではマッチングできません）"
+              message: "モードが一致しません！（通常／自由編成／検証モードが異なる場合はマッチングできません）"
             });
             setLobbyStatus("モード不一致の相手からの接続を拒否しました。", "error");
             setTimeout(() => NET.cleanup(), 300);
@@ -288,7 +291,17 @@
     const show = sessionMode === "local" && viewState && viewState.phase !== "setup";
     $("view-switcher").classList.toggle("hidden", !show);
     const isVerify = !!(viewState && viewState.settings && viewState.settings.verifyMode);
-    $("verify-badge").classList.toggle("hidden", !isVerify);
+    const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode);
+    const badge = $("verify-badge");
+    if (isVerify) {
+      badge.textContent = "🧪 検証モード";
+      badge.classList.remove("hidden");
+    } else if (isFree) {
+      badge.textContent = "🃏 自由編成モード";
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
     $("btn-open-ct-modal").classList.toggle("hidden", !(isVerify && sessionMode !== "spectator" && viewState && viewState.phase === "battle"));
     if (!show) return;
     $("btn-view-auto").className = `btn btn-sm ${localViewMode === "auto" ? "btn-primary" : "btn-secondary"}`;
@@ -370,23 +383,31 @@
     }
 
     // Drafted Skills
-    $("normal-draft-header").classList.toggle("hidden", isVerify);
-    $("normal-draft-hint").classList.toggle("hidden", isVerify);
-    $("verify-draft-header").classList.toggle("hidden", !isVerify);
-    $("verify-picker-box").classList.toggle("hidden", !isVerify);
+    const isFree = !!(viewState.settings && viewState.settings.freeDeckMode);
+    const isCustomDraft = isVerify || isFree;
+    const maxDraft = isVerify ? 10 : 5;
+    $("normal-draft-header").classList.toggle("hidden", isCustomDraft);
+    $("normal-draft-hint").classList.toggle("hidden", isCustomDraft);
+    $("verify-draft-header").classList.toggle("hidden", !isCustomDraft);
+    $("verify-picker-box").classList.toggle("hidden", !isCustomDraft);
+    if (isCustomDraft) {
+      $("custom-draft-title").textContent = isVerify
+        ? `2. 🧪 スキル自由編成（${p.draftSkillIds.length}/10枚）`
+        : `2. 🃏 スキル自由編成（${p.draftSkillIds.length}/5枚・初期スキル以外）`;
+    }
 
     $("mulligan-left").textContent = String(p.mulligansLeft);
     const draftList = $("draft-skill-list");
     draftList.innerHTML = "";
 
     if (p.draftSkillIds.length === 0) {
-      draftList.innerHTML = `<div class="muted small">${isVerify ? "下の一覧から好きなスキルを追加してください（最大10枚）。" : "← まず役職を選ぶとランダムに5枚のスキルが配られます。"}</div>`;
+      draftList.innerHTML = `<div class="muted small">${isCustomDraft ? `下の一覧から好きなスキルを追加してください（最大${maxDraft}枚）。` : "← まず役職を選ぶとランダムに5枚のスキルが配られます。"}</div>`;
     } else {
       p.draftSkillIds.forEach((sid, idx) => {
         const def = DATA.getSkill(sid);
         if (!def) return;
         const el = document.createElement("div");
-        el.className = `draft-card ${!isVerify && selectedMulligan.has(idx) ? "selected-mulligan" : ""}`;
+        el.className = `draft-card ${!isCustomDraft && selectedMulligan.has(idx) ? "selected-mulligan" : ""}`;
         const costText = def.costLabel ? `マナ:${def.costLabel}` : `マナ:${def.cost}`;
         el.innerHTML = `
           <div class="skill-head">
@@ -395,14 +416,14 @@
               <span class="pill pill-cost">${costText}</span>
               ${def.cd > 0 ? `<span class="pill pill-cd">CT:${def.cd}</span>` : ""}
               ${def.tags.map((t) => `<span class="pill pill-tag">${t}</span>`).join("")}
-              ${isVerify ? `<span class="pill pill-exile">✕ 削除</span>` : ""}
+              ${isCustomDraft ? `<span class="pill pill-exile">✕ 削除</span>` : ""}
             </div>
           </div>
           <div class="skill-desc">${def.desc}</div>
         `;
         el.addEventListener("click", () => {
           if (p.ready) return;
-          if (isVerify) {
+          if (isCustomDraft) {
             const next = p.draftSkillIds.filter((_, i) => i !== idx);
             handleIntent(pIdx, { kind: "set_draft_skills", skillIds: next });
             return;
@@ -416,7 +437,7 @@
       });
     }
 
-    if (isVerify) {
+    if (isCustomDraft) {
       renderVerifyPicker(pIdx, p);
     }
 
@@ -428,8 +449,12 @@
   }
 
   function renderVerifyPicker(pIdx, p) {
+    const isVerify = !!(viewState && viewState.settings && viewState.settings.verifyMode);
+    const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode) && !isVerify;
+    const maxDraft = isVerify ? 10 : 5;
     const q = ($("verify-picker-search").value || "").trim().toLowerCase();
     const pool = DATA.getPoolSkills().filter((s) => {
+      if (isFree && s.id === "064") return false;
       if (!q) return true;
       return `${s.no} ${s.name} ${s.desc} ${(s.tags || []).join(" ")}`.toLowerCase().includes(q);
     });
@@ -439,15 +464,16 @@
       const row = document.createElement("div");
       row.className = "picker-row";
       const already = p.draftSkillIds.includes(s.id);
+      const disabled = p.ready || p.draftSkillIds.length >= maxDraft || (isFree && already);
       row.innerHTML = `
         <div class="picker-info">
           <div class="picker-name">${escapeHtml(s.no)} ${escapeHtml(s.name)}</div>
           <div class="picker-desc">${escapeHtml(s.desc)}</div>
         </div>
-        <button type="button" class="btn btn-sm ${already ? "btn-ghost" : "btn-primary"}" ${p.ready || p.draftSkillIds.length >= 10 ? "disabled" : ""}>+ 追加</button>
+        <button type="button" class="btn btn-sm ${already ? "btn-ghost" : "btn-primary"}" ${disabled ? "disabled" : ""}>${isFree && already ? "選択済" : "+ 追加"}</button>
       `;
       row.querySelector("button").addEventListener("click", () => {
-        if (p.ready || p.draftSkillIds.length >= 10) return;
+        if (disabled) return;
         handleIntent(pIdx, { kind: "set_draft_skills", skillIds: [...p.draftSkillIds, s.id] });
       });
       list.appendChild(row);
@@ -1076,16 +1102,20 @@
 
   function wireEvents() {
     const updateLobbyModeUi = () => {
-      $("btn-mode-normal").className = `btn btn-sm ${!lobbyVerifyMode ? "btn-primary" : "btn-secondary"}`;
-      $("btn-mode-verify").className = `btn btn-sm ${lobbyVerifyMode ? "btn-primary" : "btn-secondary"}`;
-      $("verify-mode-note").classList.toggle("hidden", !lobbyVerifyMode);
-      $("input-join-code").placeholder = lobbyVerifyMode ? "例: TEST-A3K9P2" : "例: MYOCT-A3K9P2";
+      $("btn-mode-normal").className = `btn btn-sm ${lobbyMode === "normal" ? "btn-primary" : "btn-secondary"}`;
+      $("btn-mode-free").className = `btn btn-sm ${lobbyMode === "free" ? "btn-primary" : "btn-secondary"}`;
+      $("btn-mode-verify").className = `btn btn-sm ${lobbyMode === "verify" ? "btn-primary" : "btn-secondary"}`;
+      $("free-mode-note").classList.toggle("hidden", lobbyMode !== "free");
+      $("verify-mode-note").classList.toggle("hidden", lobbyMode !== "verify");
+      $("input-join-code").placeholder =
+        lobbyMode === "verify" ? "例: TEST-A3K9P2" : lobbyMode === "free" ? "例: FREE-A3K9P2" : "例: MYOCT-A3K9P2";
     };
-    $("btn-mode-normal").addEventListener("click", () => { lobbyVerifyMode = false; updateLobbyModeUi(); });
-    $("btn-mode-verify").addEventListener("click", () => { lobbyVerifyMode = true; updateLobbyModeUi(); });
+    $("btn-mode-normal").addEventListener("click", () => { lobbyMode = "normal"; updateLobbyModeUi(); });
+    $("btn-mode-free").addEventListener("click", () => { lobbyMode = "free"; updateLobbyModeUi(); });
+    $("btn-mode-verify").addEventListener("click", () => { lobbyMode = "verify"; updateLobbyModeUi(); });
 
     $("btn-host").addEventListener("click", () => {
-      NET.hostWithCode(lobbyVerifyMode);
+      NET.hostWithCode(lobbyMode);
     });
 
     $("btn-copy-code").addEventListener("click", () => {
@@ -1097,16 +1127,16 @@
     });
 
     $("btn-join").addEventListener("click", () => {
-      NET.joinWithCode($("input-join-code").value, lobbyVerifyMode);
+      NET.joinWithCode($("input-join-code").value, lobbyMode);
     });
 
     $("btn-spectate").addEventListener("click", () => {
-      NET.spectateWithCode($("input-join-code").value, lobbyVerifyMode);
+      NET.spectateWithCode($("input-join-code").value, lobbyMode);
     });
 
     $("btn-local").addEventListener("click", () => {
       localViewMode = "auto";
-      NET.startLocal(lobbyVerifyMode);
+      NET.startLocal(lobbyMode);
     });
 
     $("btn-preview-2p").addEventListener("click", () => {
@@ -1116,17 +1146,25 @@
       localViewMode = "p0";
       selectedMulligan.clear();
       const myName = ($("input-player-name").value || "").trim() || "プレイヤー1";
-      setConnBadge(lobbyVerifyMode ? "🧪 検証UIプレビュー" : "2人対戦UIプレビュー", "badge-info");
+      const isVerify = lobbyMode === "verify";
+      const isFree = lobbyMode === "free";
+      setConnBadge(isVerify ? "🧪 検証UIプレビュー" : isFree ? "🃏 自由編成プレビュー" : "2人対戦UIプレビュー", "badge-info");
       hostAuthState = ENG.createGameState({
         hideSecretInfo: true,
-        verifyMode: lobbyVerifyMode,
+        verifyMode: isVerify,
+        freeDeckMode: isFree,
         p0Name: myName,
         p1Name: "対戦相手（P2）"
       });
-      ENG.selectJob(hostAuthState, 0, lobbyVerifyMode ? "fighter" : "archer");
-      ENG.selectJob(hostAuthState, 1, lobbyVerifyMode ? "verify_dummy" : "samurai");
+      ENG.selectJob(hostAuthState, 0, isVerify ? "fighter" : "archer");
+      ENG.selectJob(hostAuthState, 1, isVerify ? "verify_dummy" : "samurai");
+      if (isFree) {
+        const poolIds = DATA.getPoolSkills().filter((s) => s.id !== "064").map((s) => s.id);
+        ENG.setDraftSkills(hostAuthState, 0, poolIds.slice(0, 5));
+        ENG.setDraftSkills(hostAuthState, 1, poolIds.slice(5, 10));
+      }
       ENG.setPlayerReady(hostAuthState, 0, true, myName);
-      ENG.setPlayerReady(hostAuthState, 1, true, lobbyVerifyMode ? "検証用ダミー（P2）" : "対戦相手（P2）");
+      ENG.setPlayerReady(hostAuthState, 1, true, isVerify ? "検証用ダミー（P2）" : "対戦相手（P2）");
       broadcastState();
     });
 
@@ -1149,7 +1187,7 @@
 
     $("btn-manual-offer").addEventListener("click", async () => {
       try {
-        const code = await NET.createManualOffer(lobbyVerifyMode);
+        const code = await NET.createManualOffer(lobbyMode);
         $("ta-manual-out").value = code;
       } catch (e) {
         setLobbyStatus(`エラー: ${e.message}`, "error");
@@ -1158,7 +1196,7 @@
 
     $("btn-manual-guest").addEventListener("click", async () => {
       try {
-        const code = await NET.acceptManualOffer($("ta-manual-in").value, lobbyVerifyMode);
+        const code = await NET.acceptManualOffer($("ta-manual-in").value, lobbyMode);
         $("ta-manual-out").value = code;
       } catch (e) {
         setLobbyStatus(`オファー読込エラー: ${e.message}`, "error");
@@ -1204,7 +1242,8 @@
     });
     $("btn-verify-random5").addEventListener("click", () => {
       const pIdx = getActiveSetupPlayerIdx();
-      const pool = DATA.getPoolSkills().map((s) => s.id);
+      const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode) && !(viewState.settings && viewState.settings.verifyMode);
+      const pool = DATA.getPoolSkills().filter((s) => !(isFree && s.id === "064")).map((s) => s.id);
       const picked = [];
       for (let i = 0; i < 5 && pool.length > 0; i++) {
         const r = Math.floor(Math.random() * pool.length);

@@ -186,7 +186,8 @@ window.MYOCT_ENGINE = (function () {
       phase: "setup",
       settings: {
         hideSecretInfo: settings.hideSecretInfo ?? true,
-        verifyMode: !!settings.verifyMode
+        verifyMode: !!settings.verifyMode,
+        freeDeckMode: !!settings.freeDeckMode
       },
       activePlayer: 0,
       globalRolls: 0,
@@ -220,7 +221,7 @@ window.MYOCT_ENGINE = (function () {
       return { ok: false, error: "この役職は検証モード専用です。" };
     }
     p.jobId = job.id;
-    if (p.draftSkillIds.length === 0) rollInitialDraft(state, playerIdx);
+    if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode) rollInitialDraft(state, playerIdx);
     return { ok: true };
   }
 
@@ -289,7 +290,9 @@ window.MYOCT_ENGINE = (function () {
     if (playerName && playerName.trim()) p.name = playerName.trim().slice(0, 24);
     if (ready) {
       if (!p.jobId) return { ok: false, error: "先に役職を選択してください。" };
-      if (p.draftSkillIds.length === 0) rollInitialDraft(state, playerIdx);
+      if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode && !state.settings.verifyMode) {
+        rollInitialDraft(state, playerIdx);
+      }
     }
     p.ready = !!ready;
     if (state.players[0].ready && state.players[1].ready) startBattle(state);
@@ -299,11 +302,25 @@ window.MYOCT_ENGINE = (function () {
   // --- Verification Mode Helpers (strictly gated by state.settings.verifyMode) ---
 
   function setDraftSkills(state, playerIdx, skillIds) {
-    if (!state.settings.verifyMode) return { ok: false, error: "検証モードでのみ使用できます。" };
+    if (!state.settings.verifyMode && !state.settings.freeDeckMode) {
+      return { ok: false, error: "自由編成モードまたは検証モードでのみ使用できます。" };
+    }
     if (state.phase !== "setup") return { ok: false, error: "セットアップ中ではありません。" };
     const p = state.players[playerIdx];
     if (p.ready) return { ok: false, error: "準備完了を解除してから編成してください。" };
     if (!Array.isArray(skillIds)) return { ok: false, error: "無効なスキル配列です。" };
+    if (state.settings.freeDeckMode && !state.settings.verifyMode) {
+      const poolIds = new Set(DATA.getPoolSkills().map((s) => s.id));
+      const uniqueValid = [];
+      for (const id of skillIds) {
+        if (poolIds.has(id) && id !== "064" && !uniqueValid.includes(id)) {
+          uniqueValid.push(id);
+          if (uniqueValid.length >= 5) break;
+        }
+      }
+      p.draftSkillIds = uniqueValid;
+      return { ok: true };
+    }
     const valid = skillIds.filter((id) => !!DATA.getSkill(id)).slice(0, 10);
     p.draftSkillIds = valid;
     return { ok: true };

@@ -54,7 +54,7 @@
             <input id="input-player-name" type="text" maxlength="24" placeholder="例: binary / ぬこねこ" value="決闘者" />
           </div>
 
-          <!-- Game Mode Selector (Normal vs Verification) -->
+          <!-- Game Mode Selector (Normal vs Free Deck vs Verification) -->
           <div class="mode-switch-box">
             <div class="mode-switch-header">
               <span class="mode-switch-label">対戦モード選択</span>
@@ -62,7 +62,11 @@
             </div>
             <div class="btn-row">
               <button id="btn-mode-normal" class="btn btn-sm btn-primary">⚔️ 通常モード (MYOCT-)</button>
+              <button id="btn-mode-free" class="btn btn-sm btn-secondary">🃏 自由編成モード (FREE-)</button>
               <button id="btn-mode-verify" class="btn btn-sm btn-secondary">🧪 検証モード (TEST-)</button>
+            </div>
+            <div id="free-mode-note" class="verify-note hidden">
+              🃏 <strong>自由編成モード有効:</strong> 初期スキル以外のスキルを<strong>最大5個</strong>の範囲で自由に組んで通常ルールで対戦（<code>FREE-</code>コード専用）
             </div>
             <div id="verify-mode-note" class="verify-note hidden">
               🧪 <strong>検証モード有効:</strong> マナ無制限 ／ スキル自由編成 ／ 戦闘中の残りCT変更が可能（<code>TEST-</code>コード専用）
@@ -180,10 +184,10 @@
           </div>
           <p id="normal-draft-hint" class="muted small">引き直したいカードをクリックして選択（1〜5枚）。</p>
 
-          <!-- Verification Mode Free Deck Builder Header -->
+          <!-- Verification / Free Deck Mode Skill Builder Header -->
           <div id="verify-draft-header" class="hidden">
             <div class="section-head">
-              <h3>2. 🧪 スキル自由編成（最大10枚）</h3>
+              <h3 id="custom-draft-title">2. 🧪 スキル自由編成（最大10枚）</h3>
               <div class="btn-row">
                 <button id="btn-verify-random5" class="btn btn-sm btn-secondary">🎲 ランダム5枚</button>
                 <button id="btn-verify-clear" class="btn btn-sm btn-ghost">🗑 クリア</button>
