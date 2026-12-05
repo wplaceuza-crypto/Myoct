@@ -823,7 +823,7 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "078", no: "078", name: "千星を漕ぐ翼", category: "attack", categoryLabel: "高威力ATK・速攻",
-      cost: 2, cd: 3, tags: [],
+      cost: 0, cd: 3, tags: [],
       desc: "次ターン終了時まで速度+80(毎ターン上昇値-10、被弾で消失)。次の自ターンの通常攻撃は「攻撃力100%+速度5%」のダメージ。"
     },
     {
