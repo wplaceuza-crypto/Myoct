@@ -2422,8 +2422,8 @@ window.MYOCT_ENGINE = (function () {
           const consumed = Math.min(sl.cdRemaining, step);
           sl.cdRemaining -= consumed;
           if (sl.skillId !== "081" && consumed > 0) {
-            actor.icicleAtkBonus += consumed;
-            actor.icicleAcc = Math.min(100, actor.icicleAcc + 5 * consumed);
+            actor.icicleAtkBonus += consumed * 2;
+            actor.icicleAcc = Math.min(100, actor.icicleAcc + 10 * consumed);
           }
           if (sl.cdRemaining === 0) {
             sl.externalCt = false;

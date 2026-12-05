@@ -839,7 +839,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "081", no: "081", name: "つらら落とし", category: "attack", categoryLabel: "攻撃スキル",
       cost: 0, cd: 6, tags: [],
-      desc: "初期威力0・固有確定率0%。他スキルの残りCTが1消費されるごとに威力+1・固有確定率+5%。発動時に上昇効果リセット。"
+      desc: "初期威力0・固有確定率0%。他スキルの残りCTが1消費されるごとに威力+2・固有確定率+10%。発動時に上昇効果リセット。"
     },
     {
       id: "082", no: "082", name: "コールドスリープ", category: "buff", categoryLabel: "回復・強化",
