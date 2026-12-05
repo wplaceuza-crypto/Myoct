@@ -385,12 +385,44 @@
         <div class="codex-controls">
           <div class="btn-row">
             <button id="codex-tab-all" class="btn btn-sm btn-primary">すべて</button>
-            <button id="codex-tab-numbered" class="btn btn-sm btn-secondary">番号付き (001-086)</button>
-            <button id="codex-tab-initial" class="btn btn-sm btn-secondary">初期スキル (13)</button>
+            <button id="codex-tab-numbered" class="btn btn-sm btn-secondary">番号付き</button>
+            <button id="codex-tab-initial" class="btn btn-sm btn-secondary">初期スキル</button>
           </div>
           <input id="codex-search" type="text" placeholder="🔍 番号・スキル名・タグ・効果で検索..." />
         </div>
         <div id="codex-list" class="codex-grid"></div>
+      </div>
+    </div>
+
+    <!-- Modal for Skill Codex Detail Inspector (Texture + Flavor + Effect) -->
+    <div id="modal-codex-detail" class="modal modal-top hidden">
+      <div class="modal-codex-detail-card panel">
+        <div class="codex-header">
+          <h3 id="codex-detail-title" style="margin:0;"></h3>
+          <button id="btn-codex-detail-close" class="btn btn-ghost btn-sm">✕ 閉じる</button>
+        </div>
+        <div class="codex-detail-body">
+          <div class="codex-detail-art-box">
+            <img id="codex-detail-img" class="codex-detail-img" alt="" />
+            <div id="codex-detail-unknown" class="unknown-card-art hidden">
+              <div class="unknown-card-inner">
+                <div class="unknown-q">?</div>
+                <div class="unknown-label">UNKNOWN</div>
+              </div>
+            </div>
+          </div>
+          <div class="codex-detail-info">
+            <div id="codex-detail-meta" class="tt-meta"></div>
+            <div class="codex-detail-section">
+              <div class="codex-detail-label">フレーバーテキスト</div>
+              <div id="codex-detail-flavor" class="codex-detail-flavor"></div>
+            </div>
+            <div class="codex-detail-section">
+              <div class="codex-detail-label">効果</div>
+              <div id="codex-detail-desc" class="codex-detail-desc"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

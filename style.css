@@ -878,6 +878,138 @@ input[type="text"]:focus, textarea:focus {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+.codex-item:hover {
+  border-color: var(--primary);
+  background: rgba(88, 101, 242, 0.1);
+}
+.codex-item:active {
+  transform: scale(0.99);
+}
+
+/* Codex Skill Detail Modal */
+.modal-top {
+  z-index: 70;
+}
+.modal-codex-detail-card {
+  width: 640px;
+  max-width: 94vw;
+  max-height: 90vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.codex-detail-body {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+.codex-detail-art-box {
+  width: 200px;
+  height: 250px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #08090d;
+  border: 2px solid #2e3448;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  position: relative;
+}
+.codex-detail-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.unknown-card-art {
+  width: 100%;
+  height: 100%;
+  background: #050608;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.unknown-card-inner {
+  width: 100%;
+  height: 100%;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: radial-gradient(circle at center, #141720 0%, #050608 75%);
+}
+.unknown-q {
+  font-size: 5.2rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #ffffff;
+  text-shadow: 0 0 18px rgba(255, 255, 255, 0.25);
+}
+.unknown-label {
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: #ffffff;
+  font-family: Consolas, "Courier New", monospace;
+}
+.codex-detail-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.codex-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.codex-detail-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+.codex-detail-flavor {
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 3px solid var(--gold);
+  border-radius: 0 6px 6px 0;
+  padding: 8px 11px;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: #e2e8f0;
+  font-style: italic;
+  white-space: pre-wrap;
+}
+.codex-detail-flavor.empty {
+  color: var(--muted);
+  border-left-color: var(--border);
+}
+.codex-detail-desc {
+  background: var(--bg-sub);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: #f1f5f9;
+  white-space: pre-wrap;
+}
+@media (max-width: 600px) {
+  .codex-detail-body {
+    flex-direction: column;
+    align-items: center;
+  }
+  .codex-detail-info {
+    width: 100%;
+  }
 }
 
 /* Verification Mode UI */

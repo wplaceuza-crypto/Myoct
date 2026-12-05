@@ -1352,6 +1352,44 @@
 
     // Skill Codex Modal
     let codexTab = "all";
+    const openCodexDetail = (s) => {
+      $("codex-detail-title").textContent = `${s.no !== "初期" ? s.no + " " : ""}${s.name}`;
+      const costText = s.costLabel ? `マナ:${s.costLabel}` : `マナ:${s.cost}`;
+      $("codex-detail-meta").innerHTML = `
+        ${s.categoryLabel ? `<span class="pill pill-tag">${escapeHtml(s.categoryLabel)}</span>` : ""}
+        <span class="pill pill-cost">${escapeHtml(costText)}</span>
+        ${s.cd > 0 ? `<span class="pill pill-cd">CT:${s.cd}</span>` : ""}
+        ${(s.tags || []).map((t) => `<span class="pill pill-tag">${escapeHtml(t)}</span>`).join("")}
+      `;
+
+      const img = $("codex-detail-img");
+      const unk = $("codex-detail-unknown");
+      img.classList.add("hidden");
+      unk.classList.add("hidden");
+      img.onload = () => {
+        img.classList.remove("hidden");
+        unk.classList.add("hidden");
+      };
+      img.onerror = () => {
+        img.classList.add("hidden");
+        unk.classList.remove("hidden");
+      };
+      img.alt = s.name;
+      img.src = `./cards/${s.id}.jpg`;
+
+      const flavorEl = $("codex-detail-flavor");
+      if (s.flavor && s.flavor.trim()) {
+        flavorEl.textContent = s.flavor;
+        flavorEl.classList.remove("empty");
+      } else {
+        flavorEl.textContent = "（フレーバーテキスト未登録）";
+        flavorEl.classList.add("empty");
+      }
+
+      $("codex-detail-desc").textContent = s.desc || "";
+      $("modal-codex-detail").classList.remove("hidden");
+    };
+
     const renderCodex = () => {
       const q = ($("codex-search").value || "").trim().toLowerCase();
       let list = [];
@@ -1361,15 +1399,17 @@
 
       if (q) {
         list = list.filter((s) => {
-          const hay = `${s.no} ${s.name} ${s.categoryLabel || ""} ${(s.tags || []).join(" ")} ${s.desc || ""}`.toLowerCase();
+          const hay = `${s.no} ${s.name} ${s.categoryLabel || ""} ${(s.tags || []).join(" ")} ${s.desc || ""} ${s.flavor || ""}`.toLowerCase();
           return hay.includes(q);
         });
       }
 
       $("codex-tab-all").className = `btn btn-sm ${codexTab === "all" ? "btn-primary" : "btn-secondary"}`;
       $("codex-tab-numbered").className = `btn btn-sm ${codexTab === "numbered" ? "btn-primary" : "btn-secondary"}`;
+      $("codex-tab-numbered").textContent = `番号付き (001-${String(DATA.NUMBERED_SKILLS.length).padStart(3, "0")})`;
       $("codex-tab-initial").className = `btn btn-sm ${codexTab === "initial" ? "btn-primary" : "btn-secondary"}`;
-      $("codex-count").textContent = `${list.length} 件表示中`;
+      $("codex-tab-initial").textContent = `初期スキル (${DATA.INITIAL_SKILLS.length})`;
+      $("codex-count").textContent = `${list.length} 件表示中（タップで詳細表示）`;
 
       const box = $("codex-list");
       box.innerHTML = "";
@@ -1388,6 +1428,7 @@
           </div>
           <div class="skill-desc">${escapeHtml(s.desc)}</div>
         `;
+        div.addEventListener("click", () => openCodexDetail(s));
         box.appendChild(div);
       }
     };
@@ -1406,6 +1447,10 @@
     $("btn-codex-close").addEventListener("click", () => $("modal-codex").classList.add("hidden"));
     $("modal-codex").addEventListener("click", (e) => {
       if (e.target === $("modal-codex")) $("modal-codex").classList.add("hidden");
+    });
+    $("btn-codex-detail-close").addEventListener("click", () => $("modal-codex-detail").classList.add("hidden"));
+    $("modal-codex-detail").addEventListener("click", (e) => {
+      if (e.target === $("modal-codex-detail")) $("modal-codex-detail").classList.add("hidden");
     });
     $("codex-tab-all").addEventListener("click", () => { codexTab = "all"; renderCodex(); });
     $("codex-tab-numbered").addEventListener("click", () => { codexTab = "numbered"; renderCodex(); });
