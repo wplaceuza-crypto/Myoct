@@ -3,6 +3,7 @@
 window.MYOCT_NET = (function () {
   const PREFIX_NORMAL = "myoct-rpcg-";
   const PREFIX_FREE = "myoct-free-";
+  const PREFIX_DRAFT = "myoct-draft-";
   const PREFIX_VERIFY = "myoct-test-";
   const ICE_CONFIG = {
     iceServers: [
@@ -24,12 +25,14 @@ window.MYOCT_NET = (function () {
   function normalizeGameMode(m) {
     if (m === true || m === "verify") return "verify";
     if (m === "free") return "free";
+    if (m === "draft") return "draft";
     return "normal";
   }
 
   function getModeInfo(gm) {
     if (gm === "verify") return { prefix: PREFIX_VERIFY, label: "TEST", title: "🧪 検証モード" };
     if (gm === "free") return { prefix: PREFIX_FREE, label: "FREE", title: "🃏 自由編成モード" };
+    if (gm === "draft") return { prefix: PREFIX_DRAFT, label: "DRAFT", title: "🎯 ドラフト戦闘" };
     return { prefix: PREFIX_NORMAL, label: "MYOCT", title: "通常モード" };
   }
 
@@ -39,6 +42,9 @@ window.MYOCT_NET = (function () {
     }
     if (rawUpper.startsWith("FREE-") && gm !== "free") {
       return "モード不一致：このコードは「自由編成モード」専用です。自由編成モードを選んでから接続してください。";
+    }
+    if (rawUpper.startsWith("DRAFT-") && gm !== "draft") {
+      return "モード不一致：このコードは「ドラフト戦闘」専用です。ドラフト戦闘を選んでから接続してください。";
     }
     if (rawUpper.startsWith("MYOCT-") && gm !== "normal") {
       return "モード不一致：このコードは「通常モード」専用です。通常モードを選んでから接続してください。";
@@ -72,7 +78,7 @@ window.MYOCT_NET = (function () {
     return (input || "")
       .trim()
       .toUpperCase()
-      .replace(/^(MYOCT|FREE|TEST)-?/i, "")
+      .replace(/^(MYOCT|FREE|DRAFT|TEST)-?/i, "")
       .replace(/[^A-Z0-9]/g, "");
   }
 
@@ -108,7 +114,8 @@ window.MYOCT_NET = (function () {
       playerIdx: 0,
       gameMode: currentGameMode,
       verifyMode: currentGameMode === "verify",
-      freeDeckMode: currentGameMode === "free"
+      freeDeckMode: currentGameMode === "free",
+      draftBattleMode: currentGameMode === "draft"
     });
   }
 
@@ -257,7 +264,8 @@ window.MYOCT_NET = (function () {
           playerIdx: -1,
           gameMode: currentGameMode,
           verifyMode: currentGameMode === "verify",
-          freeDeckMode: currentGameMode === "free"
+          freeDeckMode: currentGameMode === "free",
+          draftBattleMode: currentGameMode === "draft"
         });
       });
       conn.on("data", (data) => {
@@ -312,7 +320,8 @@ window.MYOCT_NET = (function () {
         playerIdx,
         gameMode: currentGameMode,
         verifyMode: currentGameMode === "verify",
-        freeDeckMode: currentGameMode === "free"
+        freeDeckMode: currentGameMode === "free",
+        draftBattleMode: currentGameMode === "draft"
       });
     });
     c.on("data", (data) => {
@@ -396,7 +405,8 @@ window.MYOCT_NET = (function () {
         playerIdx,
         gameMode: currentGameMode,
         verifyMode: currentGameMode === "verify",
-        freeDeckMode: currentGameMode === "free"
+        freeDeckMode: currentGameMode === "free",
+        draftBattleMode: currentGameMode === "draft"
       });
     };
     dc.onmessage = (ev) => {

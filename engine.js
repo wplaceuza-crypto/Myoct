@@ -182,13 +182,20 @@ window.MYOCT_ENGINE = (function () {
   }
 
   function createGameState(settings = {}) {
+    const isDraftBattle = !!settings.draftBattleMode;
+    const draftPool = isDraftBattle
+      ? drawRandomSkills(20, ["064"]).map((skillId) => ({ skillId, pickedBy: null }))
+      : [];
     return {
       phase: "setup",
       settings: {
         hideSecretInfo: settings.hideSecretInfo ?? true,
         verifyMode: !!settings.verifyMode,
-        freeDeckMode: !!settings.freeDeckMode
+        freeDeckMode: !!settings.freeDeckMode,
+        draftBattleMode: isDraftBattle
       },
+      draftPool,
+      draftPicker: isDraftBattle ? randInt(0, 1) : -1,
       activePlayer: 0,
       globalRolls: 0,
       winner: null,
@@ -221,7 +228,9 @@ window.MYOCT_ENGINE = (function () {
       return { ok: false, error: "この役職は検証モード専用です。" };
     }
     p.jobId = job.id;
-    if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode) rollInitialDraft(state, playerIdx);
+    if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode && !state.settings.draftBattleMode) {
+      rollInitialDraft(state, playerIdx);
+    }
     return { ok: true };
   }
 
@@ -290,12 +299,38 @@ window.MYOCT_ENGINE = (function () {
     if (playerName && playerName.trim()) p.name = playerName.trim().slice(0, 24);
     if (ready) {
       if (!p.jobId) return { ok: false, error: "先に役職を選択してください。" };
-      if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode && !state.settings.verifyMode) {
+      if (state.settings.draftBattleMode && p.draftSkillIds.length < 5) {
+        return { ok: false, error: `ドラフトで5枚のスキルを選択してから準備完了してください（現在${p.draftSkillIds.length}/5枚）` };
+      }
+      if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode && !state.settings.verifyMode && !state.settings.draftBattleMode) {
         rollInitialDraft(state, playerIdx);
       }
     }
     p.ready = !!ready;
     if (state.players[0].ready && state.players[1].ready) startBattle(state);
+    return { ok: true };
+  }
+
+  function pickDraftSkill(state, playerIdx, skillId) {
+    if (!state.settings.draftBattleMode) return { ok: false, error: "ドラフト戦闘モードではありません。" };
+    if (state.phase !== "setup") return { ok: false, error: "セットアップ中ではありません。" };
+    if (state.draftPicker !== playerIdx) return { ok: false, error: "相手の選択ターンです。" };
+    const p = state.players[playerIdx];
+    if (p.draftSkillIds.length >= 5) return { ok: false, error: "すでに5枚選択済みです。" };
+    const entry = (state.draftPool || []).find((e) => e.skillId === skillId && e.pickedBy === null);
+    if (!entry) return { ok: false, error: "このスキルはすでに選択済みか無効です。" };
+
+    entry.pickedBy = playerIdx;
+    p.draftSkillIds.push(skillId);
+
+    const other = state.players[1 - playerIdx];
+    if (other.draftSkillIds.length < 5) {
+      state.draftPicker = 1 - playerIdx;
+    } else if (p.draftSkillIds.length < 5) {
+      state.draftPicker = playerIdx;
+    } else {
+      state.draftPicker = -1; // All 10 picks complete!
+    }
     return { ok: true };
   }
 
@@ -2837,7 +2872,9 @@ window.MYOCT_ENGINE = (function () {
     const opp = clone.players[1 - viewerIdx];
     if (clone.phase === "setup") {
       opp.jobId = null;
-      opp.draftSkillIds = opp.draftSkillIds.map(() => "HIDDEN");
+      if (!clone.settings.draftBattleMode) {
+        opp.draftSkillIds = opp.draftSkillIds.map(() => "HIDDEN");
+      }
     } else {
       if (!opp.jobRevealed) opp.jobId = "HIDDEN";
       opp.initialSlots = opp.initialSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false });
@@ -2853,7 +2890,9 @@ window.MYOCT_ENGINE = (function () {
     for (const p of clone.players) {
       if (clone.phase === "setup") {
         p.jobId = null;
-        p.draftSkillIds = p.draftSkillIds.map(() => "HIDDEN");
+        if (!clone.settings.draftBattleMode) {
+          p.draftSkillIds = p.draftSkillIds.map(() => "HIDDEN");
+        }
       } else {
         if (!p.jobRevealed) p.jobId = "HIDDEN";
         p.initialSlots = p.initialSlots.map((sl) =>
@@ -2872,6 +2911,7 @@ window.MYOCT_ENGINE = (function () {
     createGameState,
     selectJob,
     mulliganSkills,
+    pickDraftSkill,
     setPlayerReady,
     setDraftSkills,
     setSlotCt,

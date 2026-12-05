@@ -122,6 +122,9 @@
       case "set_draft_skills":
         res = ENG.setDraftSkills(hostAuthState, playerIdx, intent.skillIds);
         break;
+      case "pick_draft_skill":
+        res = ENG.pickDraftSkill(hostAuthState, playerIdx, intent.skillId);
+        break;
       case "set_slot_ct":
         res = ENG.setSlotCt(hostAuthState, intent.targetIdx ?? playerIdx, intent.skillId, intent.isInitial, intent.newCt);
         break;
@@ -175,20 +178,25 @@
       else if (statusType === "waiting" || statusType === "connecting") setConnBadge("接続待機中", "badge-warn");
       else if (statusType === "error") setConnBadge("エラー/切断", "badge-err");
     },
-    onConnected({ mode, playerIdx, gameMode, verifyMode, freeDeckMode }) {
+    onConnected({ mode, playerIdx, gameMode, verifyMode, freeDeckMode, draftBattleMode }) {
       sessionMode = mode;
       myPlayerIdx = playerIdx;
       selectedMulligan.clear();
       const myName = ($("input-player-name").value || "").trim() || (playerIdx === 0 ? "プレイヤー1" : "プレイヤー2");
       const isVerify = !!verifyMode || gameMode === "verify";
       const isFree = !!freeDeckMode || gameMode === "free";
+      const isDraft = !!draftBattleMode || gameMode === "draft";
 
       if (mode === "local") {
-        setConnBadge(isVerify ? "🧪 検証(ローカル)" : isFree ? "🃏 自由編成(ローカル)" : "ローカル2人対戦", "badge-ok");
+        setConnBadge(
+          isVerify ? "🧪 検証(ローカル)" : isFree ? "🃏 自由編成(ローカル)" : isDraft ? "🎯 ドラフト(ローカル)" : "ローカル2人対戦",
+          "badge-ok"
+        );
         hostAuthState = ENG.createGameState({
           hideSecretInfo: false,
           verifyMode: isVerify,
           freeDeckMode: isFree,
+          draftBattleMode: isDraft,
           p0Name: myName,
           p1Name: "プレイヤー2"
         });
@@ -199,13 +207,14 @@
           hideSecretInfo: true,
           verifyMode: isVerify,
           freeDeckMode: isFree,
+          draftBattleMode: isDraft,
           p0Name: myName,
           p1Name: "ゲスト"
         });
         // Wait for guest handshake to verify mode match before syncing
       } else if (mode === "guest") {
         // Send our player name & mode to host for anti-cheat verification
-        NET.send({ type: "hello", name: myName, verifyMode: isVerify, freeDeckMode: isFree });
+        NET.send({ type: "hello", name: myName, verifyMode: isVerify, freeDeckMode: isFree, draftBattleMode: isDraft });
       } else if (mode === "spectator") {
         setConnBadge("👁 観戦中（秘匿）", "badge-info");
         updateSpectatorBadge(1);
@@ -231,10 +240,14 @@
       if (!msg || !msg.type) return;
       if (sessionMode === "host") {
         if (msg.type === "hello" && hostAuthState) {
-          if (!!msg.verifyMode !== !!hostAuthState.settings.verifyMode || !!msg.freeDeckMode !== !!hostAuthState.settings.freeDeckMode) {
+          if (
+            !!msg.verifyMode !== !!hostAuthState.settings.verifyMode ||
+            !!msg.freeDeckMode !== !!hostAuthState.settings.freeDeckMode ||
+            !!msg.draftBattleMode !== !!hostAuthState.settings.draftBattleMode
+          ) {
             NET.send({
               type: "reject",
-              message: "モードが一致しません！（通常／自由編成／検証モードが異なる場合はマッチングできません）"
+              message: "モードが一致しません！（通常／自由編成／ドラフト戦闘／検証モードが異なる場合はマッチングできません）"
             });
             setLobbyStatus("モード不一致の相手からの接続を拒否しました。", "error");
             setTimeout(() => NET.cleanup(), 300);
@@ -292,12 +305,16 @@
     $("view-switcher").classList.toggle("hidden", !show);
     const isVerify = !!(viewState && viewState.settings && viewState.settings.verifyMode);
     const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode);
+    const isDraft = !!(viewState && viewState.settings && viewState.settings.draftBattleMode);
     const badge = $("verify-badge");
     if (isVerify) {
       badge.textContent = "🧪 検証モード";
       badge.classList.remove("hidden");
     } else if (isFree) {
       badge.textContent = "🃏 自由編成モード";
+      badge.classList.remove("hidden");
+    } else if (isDraft) {
+      badge.textContent = "🎯 ドラフト戦闘";
       badge.classList.remove("hidden");
     } else {
       badge.classList.add("hidden");
@@ -384,57 +401,66 @@
 
     // Drafted Skills
     const isFree = !!(viewState.settings && viewState.settings.freeDeckMode);
+    const isDraftBattle = !!(viewState.settings && viewState.settings.draftBattleMode);
     const isCustomDraft = isVerify || isFree;
     const maxDraft = isVerify ? 10 : 5;
-    $("normal-draft-header").classList.toggle("hidden", isCustomDraft);
-    $("normal-draft-hint").classList.toggle("hidden", isCustomDraft);
+    $("normal-draft-header").classList.toggle("hidden", isCustomDraft || isDraftBattle);
+    $("normal-draft-hint").classList.toggle("hidden", isCustomDraft || isDraftBattle);
     $("verify-draft-header").classList.toggle("hidden", !isCustomDraft);
     $("verify-picker-box").classList.toggle("hidden", !isCustomDraft);
+    $("draft-battle-box").classList.toggle("hidden", !isDraftBattle);
+    $("draft-skill-list").classList.toggle("hidden", isDraftBattle);
     if (isCustomDraft) {
       $("custom-draft-title").textContent = isVerify
         ? `2. 🧪 スキル自由編成（${p.draftSkillIds.length}/10枚）`
         : `2. 🃏 スキル自由編成（${p.draftSkillIds.length}/5枚・初期スキル以外）`;
     }
 
+    if (isDraftBattle) {
+      renderDraftBattlePool();
+    }
+
     $("mulligan-left").textContent = String(p.mulligansLeft);
     const draftList = $("draft-skill-list");
     draftList.innerHTML = "";
 
-    if (p.draftSkillIds.length === 0) {
-      draftList.innerHTML = `<div class="muted small">${isCustomDraft ? `下の一覧から好きなスキルを追加してください（最大${maxDraft}枚）。` : "← まず役職を選ぶとランダムに5枚のスキルが配られます。"}</div>`;
-    } else {
-      p.draftSkillIds.forEach((sid, idx) => {
-        const def = DATA.getSkill(sid);
-        if (!def) return;
-        const el = document.createElement("div");
-        el.className = `draft-card ${!isCustomDraft && selectedMulligan.has(idx) ? "selected-mulligan" : ""}`;
-        const costText = def.costLabel ? `マナ:${def.costLabel}` : `マナ:${def.cost}`;
-        el.innerHTML = `
-          <div class="skill-head">
-            <span class="skill-title">${def.no} ${def.name}</span>
-            <div class="skill-meta">
-              <span class="pill pill-cost">${costText}</span>
-              ${def.cd > 0 ? `<span class="pill pill-cd">CT:${def.cd}</span>` : ""}
-              ${def.tags.map((t) => `<span class="pill pill-tag">${t}</span>`).join("")}
-              ${isCustomDraft ? `<span class="pill pill-exile">✕ 削除</span>` : ""}
+    if (!isDraftBattle) {
+      if (p.draftSkillIds.length === 0) {
+        draftList.innerHTML = `<div class="muted small">${isCustomDraft ? `下の一覧から好きなスキルを追加してください（最大${maxDraft}枚）。` : "← まず役職を選ぶとランダムに5枚のスキルが配られます。"}</div>`;
+      } else {
+        p.draftSkillIds.forEach((sid, idx) => {
+          const def = DATA.getSkill(sid);
+          if (!def) return;
+          const el = document.createElement("div");
+          el.className = `draft-card ${!isCustomDraft && selectedMulligan.has(idx) ? "selected-mulligan" : ""}`;
+          const costText = def.costLabel ? `マナ:${def.costLabel}` : `マナ:${def.cost}`;
+          el.innerHTML = `
+            <div class="skill-head">
+              <span class="skill-title">${def.no} ${def.name}</span>
+              <div class="skill-meta">
+                <span class="pill pill-cost">${costText}</span>
+                ${def.cd > 0 ? `<span class="pill pill-cd">CT:${def.cd}</span>` : ""}
+                ${def.tags.map((t) => `<span class="pill pill-tag">${t}</span>`).join("")}
+                ${isCustomDraft ? `<span class="pill pill-exile">✕ 削除</span>` : ""}
+              </div>
             </div>
-          </div>
-          <div class="skill-desc">${def.desc}</div>
-        `;
-        el.addEventListener("click", () => {
-          if (p.ready) return;
-          if (isCustomDraft) {
-            const next = p.draftSkillIds.filter((_, i) => i !== idx);
-            handleIntent(pIdx, { kind: "set_draft_skills", skillIds: next });
-            return;
-          }
-          if (p.mulligansLeft <= 0) return;
-          if (selectedMulligan.has(idx)) selectedMulligan.delete(idx);
-          else selectedMulligan.add(idx);
-          renderSetup();
+            <div class="skill-desc">${def.desc}</div>
+          `;
+          el.addEventListener("click", () => {
+            if (p.ready) return;
+            if (isCustomDraft) {
+              const next = p.draftSkillIds.filter((_, i) => i !== idx);
+              handleIntent(pIdx, { kind: "set_draft_skills", skillIds: next });
+              return;
+            }
+            if (p.mulligansLeft <= 0) return;
+            if (selectedMulligan.has(idx)) selectedMulligan.delete(idx);
+            else selectedMulligan.add(idx);
+            renderSetup();
+          });
+          draftList.appendChild(el);
         });
-        draftList.appendChild(el);
-      });
+      }
     }
 
     if (isCustomDraft) {
@@ -445,7 +471,72 @@
     const readyBtn = $("btn-ready");
     readyBtn.textContent = p.ready ? "準備完了をキャンセル" : "準備完了！";
     readyBtn.className = `btn btn-lg full ${p.ready ? "btn-secondary" : "btn-primary"}`;
-    readyBtn.disabled = !p.jobId;
+    readyBtn.disabled = !p.jobId || (isDraftBattle && p.draftSkillIds.length < 5);
+  }
+
+  function renderDraftBattlePool() {
+    const p0 = viewState.players[0];
+    const p1 = viewState.players[1];
+    const pickerIdx = viewState.draftPicker;
+    const isLocal = sessionMode === "local";
+    const canIPick = pickerIdx !== -1 && (isLocal || pickerIdx === myPlayerIdx);
+
+    const banner = $("draft-turn-banner");
+    if (pickerIdx === -1) {
+      banner.className = "draft-turn-banner done";
+      banner.textContent = "✅ ドラフト完了！両者とも5枚選択済み — 役職を選んで「準備完了！」を押してください";
+    } else if (canIPick) {
+      banner.className = "draft-turn-banner";
+      banner.textContent = `🎯 【${viewState.players[pickerIdx].name}】の選択ターン！下の20枚から1枚選んでください（${viewState.players[pickerIdx].draftSkillIds.length}/5枚）`;
+    } else {
+      banner.className = "draft-turn-banner waiting";
+      banner.textContent = `⏳ 【${viewState.players[pickerIdx].name}】がスキルを選択中です...`;
+    }
+
+    $("draft-p0-label").textContent = `${p0.name} (${p0.draftSkillIds.length}/5)`;
+    $("draft-p1-label").textContent = `${p1.name} (${p1.draftSkillIds.length}/5)`;
+    const renderPicks = (el, ids) => {
+      el.innerHTML = ids.length === 0
+        ? `<span class="muted small">未選択</span>`
+        : ids.map((id) => {
+            const d = DATA.getSkill(id);
+            return `<span class="pill pill-tag">${escapeHtml(d ? `${d.no} ${d.name}` : id)}</span>`;
+          }).join("");
+    };
+    renderPicks($("draft-p0-picks"), p0.draftSkillIds);
+    renderPicks($("draft-p1-picks"), p1.draftSkillIds);
+
+    const grid = $("draft-pool-grid");
+    grid.innerHTML = "";
+    for (const entry of (viewState.draftPool || [])) {
+      const def = DATA.getSkill(entry.skillId);
+      if (!def) continue;
+      const picked = entry.pickedBy !== null;
+      const card = document.createElement("div");
+      card.className = `draft-pool-card ${picked ? `picked picked-p${entry.pickedBy}` : (!canIPick ? "locked" : "")}`;
+      const costText = def.costLabel ? `マナ:${def.costLabel}` : `マナ:${def.cost}`;
+      const pickedBadge = picked
+        ? `<span class="pill ${entry.pickedBy === 0 ? "pill-cost" : "pill-cd"}">${escapeHtml(viewState.players[entry.pickedBy].name)}選択</span>`
+        : "";
+      card.innerHTML = `
+        <div class="skill-head">
+          <span class="skill-title">${escapeHtml(def.no)} ${escapeHtml(def.name)}</span>
+          <div class="skill-meta">
+            <span class="pill pill-cost">${escapeHtml(costText)}</span>
+            ${def.cd > 0 ? `<span class="pill pill-cd">CT:${def.cd}</span>` : ""}
+            ${def.tags.map((t) => `<span class="pill pill-tag">${escapeHtml(t)}</span>`).join("")}
+            ${pickedBadge}
+          </div>
+        </div>
+        <div class="skill-desc">${escapeHtml(def.desc)}</div>
+      `;
+      if (!picked && canIPick) {
+        card.addEventListener("click", () => {
+          handleIntent(pickerIdx, { kind: "pick_draft_skill", skillId: entry.skillId });
+        });
+      }
+      grid.appendChild(card);
+    }
   }
 
   function renderVerifyPicker(pIdx, p) {
@@ -1104,14 +1195,17 @@
     const updateLobbyModeUi = () => {
       $("btn-mode-normal").className = `btn btn-sm ${lobbyMode === "normal" ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-free").className = `btn btn-sm ${lobbyMode === "free" ? "btn-primary" : "btn-secondary"}`;
+      $("btn-mode-draft").className = `btn btn-sm ${lobbyMode === "draft" ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-verify").className = `btn btn-sm ${lobbyMode === "verify" ? "btn-primary" : "btn-secondary"}`;
       $("free-mode-note").classList.toggle("hidden", lobbyMode !== "free");
+      $("draft-mode-note").classList.toggle("hidden", lobbyMode !== "draft");
       $("verify-mode-note").classList.toggle("hidden", lobbyMode !== "verify");
       $("input-join-code").placeholder =
-        lobbyMode === "verify" ? "例: TEST-A3K9P2" : lobbyMode === "free" ? "例: FREE-A3K9P2" : "例: MYOCT-A3K9P2";
+        lobbyMode === "verify" ? "例: TEST-A3K9P2" : lobbyMode === "free" ? "例: FREE-A3K9P2" : lobbyMode === "draft" ? "例: DRAFT-A3K9P2" : "例: MYOCT-A3K9P2";
     };
     $("btn-mode-normal").addEventListener("click", () => { lobbyMode = "normal"; updateLobbyModeUi(); });
     $("btn-mode-free").addEventListener("click", () => { lobbyMode = "free"; updateLobbyModeUi(); });
+    $("btn-mode-draft").addEventListener("click", () => { lobbyMode = "draft"; updateLobbyModeUi(); });
     $("btn-mode-verify").addEventListener("click", () => { lobbyMode = "verify"; updateLobbyModeUi(); });
 
     $("btn-host").addEventListener("click", () => {
@@ -1148,11 +1242,13 @@
       const myName = ($("input-player-name").value || "").trim() || "プレイヤー1";
       const isVerify = lobbyMode === "verify";
       const isFree = lobbyMode === "free";
-      setConnBadge(isVerify ? "🧪 検証UIプレビュー" : isFree ? "🃏 自由編成プレビュー" : "2人対戦UIプレビュー", "badge-info");
+      const isDraft = lobbyMode === "draft";
+      setConnBadge(isVerify ? "🧪 検証UIプレビュー" : isFree ? "🃏 自由編成プレビュー" : isDraft ? "🎯 ドラフトプレビュー" : "2人対戦UIプレビュー", "badge-info");
       hostAuthState = ENG.createGameState({
         hideSecretInfo: true,
         verifyMode: isVerify,
         freeDeckMode: isFree,
+        draftBattleMode: isDraft,
         p0Name: myName,
         p1Name: "対戦相手（P2）"
       });
@@ -1162,6 +1258,11 @@
         const poolIds = DATA.getPoolSkills().filter((s) => s.id !== "064").map((s) => s.id);
         ENG.setDraftSkills(hostAuthState, 0, poolIds.slice(0, 5));
         ENG.setDraftSkills(hostAuthState, 1, poolIds.slice(5, 10));
+      } else if (isDraft) {
+        for (let k = 0; k < 10 && hostAuthState.draftPicker !== -1; k++) {
+          const avail = hostAuthState.draftPool.find((e) => e.pickedBy === null);
+          if (avail) ENG.pickDraftSkill(hostAuthState, hostAuthState.draftPicker, avail.skillId);
+        }
       }
       ENG.setPlayerReady(hostAuthState, 0, true, myName);
       ENG.setPlayerReady(hostAuthState, 1, true, isVerify ? "検証用ダミー（P2）" : "対戦相手（P2）");

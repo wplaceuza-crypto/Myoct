@@ -1063,6 +1063,94 @@ input[type="text"]:focus, textarea:focus {
 .picker-name { font-weight: 700; font-size: 0.82rem; }
 .picker-desc { font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Draft Battle (20-card alternating pick) */
+.draft-turn-banner {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 7px;
+  font-weight: 700;
+  font-size: 0.86rem;
+  text-align: center;
+  background: rgba(88, 101, 242, 0.22);
+  border: 1px solid rgba(88, 101, 242, 0.55);
+  color: #e0e7ff;
+}
+.draft-turn-banner.waiting {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: var(--border);
+  color: var(--muted);
+}
+.draft-turn-banner.done {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #bbf7d0;
+}
+.draft-picked-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.draft-picked-col {
+  background: #121521;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+.draft-picked-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.draft-picked-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 22px;
+}
+.draft-pool-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  max-height: 430px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.draft-pool-card {
+  background: #151926;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 9px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+.draft-pool-card:hover:not(.picked):not(.locked) {
+  border-color: var(--primary);
+  background: rgba(88, 101, 242, 0.14);
+}
+.draft-pool-card.locked {
+  cursor: default;
+  opacity: 0.8;
+}
+.draft-pool-card.picked {
+  cursor: default;
+  opacity: 0.45;
+  border-style: dashed;
+}
+.draft-pool-card.picked-p0 {
+  border-color: rgba(59, 130, 246, 0.6);
+}
+.draft-pool-card.picked-p1 {
+  border-color: rgba(239, 68, 68, 0.6);
+}
+@media (max-width: 640px) {
+  .draft-pool-grid,
+  .draft-picked-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
 .modal-ct-card {
   width: 620px;
   max-width: 94vw;

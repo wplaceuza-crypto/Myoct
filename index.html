@@ -63,10 +63,14 @@
             <div class="btn-row">
               <button id="btn-mode-normal" class="btn btn-sm btn-primary">⚔️ 通常モード (MYOCT-)</button>
               <button id="btn-mode-free" class="btn btn-sm btn-secondary">🃏 自由編成モード (FREE-)</button>
+              <button id="btn-mode-draft" class="btn btn-sm btn-secondary">🎯 ドラフト戦闘 (DRAFT-)</button>
               <button id="btn-mode-verify" class="btn btn-sm btn-secondary">🧪 検証モード (TEST-)</button>
             </div>
             <div id="free-mode-note" class="verify-note hidden">
               🃏 <strong>自由編成モード有効:</strong> 初期スキル以外のスキルを<strong>最大5個</strong>の範囲で自由に組んで通常ルールで対戦（<code>FREE-</code>コード専用）
+            </div>
+            <div id="draft-mode-note" class="verify-note hidden">
+              🎯 <strong>ドラフト戦闘モード有効:</strong> ランダム20枚のスキルプールから両者が交互に<strong>5枚ずつ</strong>選び合って通常ルールで対戦（<code>DRAFT-</code>コード専用）
             </div>
             <div id="verify-mode-note" class="verify-note hidden">
               🧪 <strong>検証モード有効:</strong> マナ無制限 ／ スキル自由編成 ／ 戦闘中の残りCT変更が可能（<code>TEST-</code>コード専用）
@@ -194,6 +198,25 @@
               </div>
             </div>
             <p class="muted small">編成中のスキルをクリックすると削除できます。下の一覧から好きなスキルを追加してください。</p>
+          </div>
+
+          <!-- Draft Battle Mode (20-card alternating pick) -->
+          <div id="draft-battle-box" class="hidden">
+            <div class="section-head">
+              <h3 style="margin:0;">2. 🎯 ドラフト戦闘（20枚から交互に5枚選択）</h3>
+            </div>
+            <div id="draft-turn-banner" class="draft-turn-banner"></div>
+            <div class="draft-picked-summary">
+              <div class="draft-picked-col">
+                <div id="draft-p0-label" class="draft-picked-label">P1 獲得 (0/5)</div>
+                <div id="draft-p0-picks" class="draft-picked-pills"></div>
+              </div>
+              <div class="draft-picked-col">
+                <div id="draft-p1-label" class="draft-picked-label">P2 獲得 (0/5)</div>
+                <div id="draft-p1-picks" class="draft-picked-pills"></div>
+              </div>
+            </div>
+            <div id="draft-pool-grid" class="draft-pool-grid"></div>
           </div>
 
           <div id="draft-skill-list" class="skill-card-list"></div>
