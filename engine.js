@@ -75,6 +75,11 @@ window.MYOCT_ENGINE = (function () {
       kickAccDebuffTurns: 0, // 強蹴 (-10% ACC for 1 turn)
       godsWarriorActive: false, // 079 ゴッズウォリアー
       godsWarriorPenalty: 0, // 079 permanent maxHp -1/turn
+      dragonSlayerActive: false, // 096 ドラゴンスレイヤー［大斧槍］
+      dragonSlayerNormalCd: 0,
+      dragonSlayerNormalJustUsed: false,
+      dragonSlayerStrikePending: false,
+      dragonSlayerStrikeReady: false,
       icicleAtkBonus: 0, // 081 つらら落とし
       icicleAcc: 0,
       coldSleepTurns: 0, // 082 コールドスリープ
@@ -523,7 +528,7 @@ window.MYOCT_ENGINE = (function () {
   function getEffectiveStats(p) {
     const ignoreDebuffs = p.frankensteinActiveTurns > 0;
 
-    let atk = (p.godsWarriorActive ? 10 : p.atk) + p.thisRollAtkBuff;
+    let atk = (p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.atk) + p.thisRollAtkBuff;
     let def = p.def + (p.hellionDefActive ? 1 : 0) + (p.godsWarriorActive ? 1 : 0);
     let spd = p.spd + p.thisRollSpdBuff;
     let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50);
@@ -943,6 +948,14 @@ window.MYOCT_ENGINE = (function () {
       player.godsWarriorActive = false;
       removed.push("大剣");
     }
+    if (except !== "dragon_slayer" && player.dragonSlayerActive) {
+      player.dragonSlayerActive = false;
+      player.dragonSlayerNormalCd = 0;
+      player.dragonSlayerNormalJustUsed = false;
+      player.dragonSlayerStrikePending = false;
+      player.dragonSlayerStrikeReady = false;
+      removed.push("大斧槍");
+    }
     if (notes && removed.length > 0) {
       notes.push(`🔄 装備中だった［${removed.join("・")}］が上書き解除された！`);
     }
@@ -955,6 +968,7 @@ window.MYOCT_ENGINE = (function () {
       () => { if (target.activeArcherCharge || target.pendingArcherCharge) { target.activeArcherCharge = false; target.pendingArcherCharge = false; return true; } return false; },
       () => { if (target.scytheActive) { target.scytheActive = false; return true; } return false; },
       () => { if (target.godsWarriorActive) { target.godsWarriorActive = false; return true; } return false; },
+      () => { if (target.dragonSlayerActive) { target.dragonSlayerActive = false; target.dragonSlayerNormalCd = 0; target.dragonSlayerStrikeReady = false; target.dragonSlayerStrikePending = false; return true; } return false; },
       () => { if (target.phantomTwinActive) { target.phantomTwinActive = false; return true; } return false; },
       () => { if (target.thousandWingsTurns > 0) { target.thousandWingsTurns = 0; target.thousandWingsSpd = 0; target.thousandWingsAtkReady = false; return true; } return false; },
       () => { if (target.dragonDescentStacks > 0) { target.dragonDescentStacks = 0; return true; } return false; },
@@ -1748,12 +1762,19 @@ window.MYOCT_ENGINE = (function () {
         const tmpScythe = actor.scytheActive;
         const tmpTwin = actor.phantomTwinActive;
         const tmpGods = actor.godsWarriorActive;
+        const tmpDs = actor.dragonSlayerActive;
         actor.scytheActive = opp.scytheActive;
         actor.phantomTwinActive = opp.phantomTwinActive;
         actor.godsWarriorActive = opp.godsWarriorActive;
+        actor.dragonSlayerActive = opp.dragonSlayerActive;
         opp.scytheActive = tmpScythe;
         opp.phantomTwinActive = tmpTwin;
         opp.godsWarriorActive = tmpGods;
+        opp.dragonSlayerActive = tmpDs;
+        actor.dragonSlayerNormalCd = 0;
+        actor.dragonSlayerStrikeReady = false;
+        opp.dragonSlayerNormalCd = 0;
+        opp.dragonSlayerStrikeReady = false;
         notes.push(`🔄 攻撃力と通常攻撃・装備武器を入れ替えた！（${actor.name}:${oldMyAtk}→${actor.atk} / ${opp.name}:${oldOppAtk}→${opp.atk}）`);
         if (actor.atk > oldMyAtk) {
           actor.spd += 10 + oh;
@@ -1983,6 +2004,65 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       }
+      case "095": {
+        const g = gainMana(state, actor, 2 + oh, false, notes);
+        notes.push(`⚖️ マナ+${g}`);
+        const baseJob = DATA.getJob(actor.jobId);
+        const eff = getEffectiveStats(actor);
+        const lowered = [];
+        if (eff.atk < baseJob.atk || actor.atk < baseJob.atk || actor.parrotDebuffs.some((d) => d.stat === "atk") || actor.courtPenaltyMult < 1) lowered.push("atk");
+        if (eff.def < baseJob.def || actor.def < baseJob.def || actor.warriorDefDebuffTurns > 0 || actor.parrotDebuffs.some((d) => d.stat === "def") || actor.courtPenaltyMult < 1) lowered.push("def");
+        if (eff.spd < baseJob.spd || actor.spd < baseJob.spd || actor.gravityTurns > 0 || actor.interstellarTurns > 0 || actor.propagandaTurns > 0 || actor.blazingFlameDebuffTurns > 0 || actor.cosmicSlowStacks > 0 || actor.parrotDebuffs.some((d) => d.stat === "spd") || actor.courtPenaltyMult < 1) lowered.push("spd");
+        if (eff.acc < baseJob.acc || actor.acc < baseJob.acc || actor.blindTurns > 0 || actor.kickAccDebuffTurns > 0 || actor.parrotDebuffs.some((d) => d.stat === "acc") || actor.courtPenaltyMult < 1) lowered.push("acc");
+
+        const restoreStat = (st) => {
+          if (st === "atk") {
+            if (actor.atk < baseJob.atk) actor.atk = baseJob.atk;
+            actor.parrotDebuffs = actor.parrotDebuffs.filter((d) => d.stat !== "atk");
+          } else if (st === "def") {
+            if (actor.def < baseJob.def) actor.def = baseJob.def;
+            actor.warriorDefDebuffTurns = 0;
+            actor.parrotDebuffs = actor.parrotDebuffs.filter((d) => d.stat !== "def");
+          } else if (st === "spd") {
+            if (actor.spd < baseJob.spd) actor.spd = baseJob.spd;
+            actor.gravityTurns = 0;
+            actor.interstellarTurns = 0;
+            actor.propagandaTurns = 0;
+            actor.blazingFlameDebuffTurns = 0;
+            actor.cosmicSlowStacks = 0;
+            actor.parrotDebuffs = actor.parrotDebuffs.filter((d) => d.stat !== "spd");
+          } else if (st === "acc") {
+            if (actor.acc < baseJob.acc) actor.acc = baseJob.acc;
+            actor.blindTurns = 0;
+            actor.kickAccDebuffTurns = 0;
+            actor.parrotDebuffs = actor.parrotDebuffs.filter((d) => d.stat !== "acc");
+          }
+        };
+
+        if (lowered.length === 0) {
+          notes.push(`⚖️ ［秩序］低下しているステータスはなかった。`);
+        } else if (actor.turn < 5) {
+          for (const st of lowered) restoreStat(st);
+          if (actor.courtPenaltyMult < 1) actor.courtPenaltyMult = 1;
+          notes.push(`⚖️ ［秩序］低下していた全ステータスを元に戻した！`);
+        } else {
+          const pick = lowered[randInt(0, lowered.length - 1)];
+          const labelMap = { atk: "攻撃力", def: "防御力", spd: "速度", acc: "確定率" };
+          restoreStat(pick);
+          notes.push(`⚖️ ［秩序］（5ターン経過後）低下していた【${labelMap[pick]}】を元に戻した！`);
+        }
+        break;
+      }
+      case "096": {
+        clearEquippedWeapons(actor, notes, "dragon_slayer");
+        actor.dragonSlayerActive = true;
+        actor.dragonSlayerNormalCd = 0;
+        actor.dragonSlayerNormalJustUsed = false;
+        actor.dragonSlayerStrikePending = false;
+        actor.dragonSlayerStrikeReady = false;
+        notes.push(`🐉 ［大斧槍］を装備！（攻撃力8・1回攻撃・通常攻撃CT1 / 何もせず終了した次ターンに［龍殺し］発動可）`);
+        break;
+      }
       default: {
         const ce = skillDef.customEffect;
         if (ce) {
@@ -2023,15 +2103,22 @@ window.MYOCT_ENGINE = (function () {
     if (action.type === "normal_attack") {
       if (actor.blindTurns > 0) return { ok: false, error: "［失明］中のため通常攻撃できません。" };
       if (actor.coldSleepTurns > 0) return { ok: false, error: "［コールドスリープ］中のため通常攻撃できません。" };
+      if (actor.dragonSlayerActive && actor.dragonSlayerNormalCd > 0) {
+        return { ok: false, error: `［大斧槍］ペナルティ：通常攻撃CT残り${actor.dragonSlayerNormalCd}ターン` };
+      }
       actor.attackedThisRoll = true;
       actor.attackCountSinceJudge += 1;
+      if (actor.dragonSlayerActive) {
+        actor.dragonSlayerNormalCd = 1;
+        actor.dragonSlayerNormalJustUsed = true;
+      }
       const aStats = getEffectiveStats(actor);
       const archerBonus = actor.activeArcherCharge ? 4 : 0;
       const ninjaBonus = getNinjaSpeedBonus(actor, opp);
 
       // 026 コズミックインカージョン強化通常攻撃
       if (opp.flying && opp.jobId !== "verify_dummy") {
-        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
         notes.push(`🦅 ${opp.name}は［飛翔］中のため通常攻撃が当たらない！`);
       } else if (actor.cosmicReady) {
         actionTitle = "026 コズミックインカージョン（強化通常攻撃）";
@@ -2049,10 +2136,10 @@ window.MYOCT_ENGINE = (function () {
           }
         }
       } else {
-        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
         if (!tryTriggerVoid(state, opp, notes, actionTitle)) {
-          const hits = (actor.scytheActive || actor.godsWarriorActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
-          const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.phantomTwinActive) ? true : !job.isRanged;
+          const hits = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
+          const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.phantomTwinActive) ? true : !job.isRanged;
           const wingBonus = actor.thousandWingsAtkReady ? ceil(aStats.spd * 0.05) : 0;
           if (actor.thousandWingsAtkReady) actor.thousandWingsAtkReady = false;
           let totalHp = 0;
@@ -2097,8 +2184,36 @@ window.MYOCT_ENGINE = (function () {
       actionTitle = "大剣を破棄";
       notes.push(`⚔️ 大剣を破棄し元の武器へ戻った（最大体力-1ペナルティは継続）`);
       endRollAfter = false;
+    } else if (action.type === "dragon_slayer_strike") {
+      if (!actor.dragonSlayerActive || !actor.dragonSlayerStrikeReady) {
+        return { ok: false, error: "［龍殺し］は現在使用できません。" };
+      }
+      actor.dragonSlayerStrikeReady = false;
+      actor.attackedThisRoll = true;
+      actor.attackCountSinceJudge += 1;
+      actionTitle = "龍殺し（096 ドラゴンスレイヤー）";
+      if (!tryTriggerVoid(state, opp, notes, "龍殺し")) {
+        const guaranteed = actor.hp < 6;
+        if (guaranteed) notes.push(`🐉 体力6未満のため［龍殺し］は必ず命中！`);
+        const hitOk = resolveAttackHit(state, actor, opp, { isMelee: true, guaranteed100: guaranteed, isAttackSkill: true }, notes);
+        if (hitOk) {
+          const archerBonus = actor.activeArcherCharge ? 4 : 0;
+          const ninjaBonus = getNinjaSpeedBonus(actor, opp);
+          const res = applyDamage(state, opp, 10 + archerBonus + ninjaBonus, {
+            ignoreDef: 999999,
+            isSkillDamage: true,
+            attacker: actor
+          }, notes);
+          if (res.totalAfterDef > 0) applyOnHitJobPassives(actor, opp, res.hpDamage, res.totalAfterDef, false, false, notes);
+        }
+      }
+      triggerDragonFollowup(state, actor, opp, notes);
     } else if (action.type === "wait") {
       actionTitle = "様子を見る / 終了";
+      if (actor.dragonSlayerActive && !actor.usedBonusActionThisRoll && !actor.bonusActionAvailable) {
+        actor.dragonSlayerStrikePending = true;
+        notes.push(`🐉 ［大斧槍］力を溜めた！次ターン［龍殺し］が使用可能！`);
+      }
     } else if (action.type === "skill") {
       const allSlots = [...actor.initialSlots, ...actor.drawnSlots];
       const slot = allSlots.find((s) => s.skillId === action.skillId && !s.exiled);
@@ -2193,8 +2308,11 @@ window.MYOCT_ENGINE = (function () {
           }
         }
 
-        // Cooldown (056 increases CT per cycle; 047 Overheat adds +1 to CT; 073 resets CT if enough mana for next cast)
-        const baseCd = skillDef.id === "056" ? skillDef.cd + actor.heavenHellCycles : skillDef.cd;
+        // Cooldown (056 increases CT per cycle; 084 reduces 019/020 CT by 1; 047 Overheat adds +1 to CT; 073 resets CT if enough mana for next cast)
+        let baseCd = skillDef.id === "056" ? skillDef.cd + actor.heavenHellCycles : skillDef.cd;
+        if ((skillDef.id === "019" || skillDef.id === "020") && actor.drawnSlots.some((s) => s.skillId === "084" && !s.exiled)) {
+          baseCd = Math.max(0, baseCd - 1);
+        }
         let crimsonReset = false;
         if (skillDef.id === "073") {
           const nextCost = 1 + actor.crimsonUsesThisRoll + actor.overheatBonus;
@@ -2586,6 +2704,14 @@ window.MYOCT_ENGINE = (function () {
     }
     actor.activeArcherCharge = actor.pendingArcherCharge;
     actor.pendingArcherCharge = false;
+    // 096 ドラゴンスレイヤー normal attack CT & 龍殺し ready transition
+    if (actor.dragonSlayerNormalJustUsed) {
+      actor.dragonSlayerNormalJustUsed = false;
+    } else if (actor.dragonSlayerNormalCd > 0) {
+      actor.dragonSlayerNormalCd = Math.max(0, actor.dragonSlayerNormalCd - 1);
+    }
+    actor.dragonSlayerStrikeReady = actor.dragonSlayerStrikePending;
+    actor.dragonSlayerStrikePending = false;
 
     checkVictory(state, endNotes);
 

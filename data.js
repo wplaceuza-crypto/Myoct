@@ -137,7 +137,7 @@ window.MYOCT_DATA = (function () {
       atk: 4,
       def: 0,
       spd: 130,
-      acc: 35,
+      acc: 30,
       mana: 0,
       normalHits: 2,
       isRanged: false,
@@ -854,7 +854,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "084", no: "084", name: "独裁政治", category: "special", categoryLabel: "自動・法則",
       cost: 0, cd: 0, tags: ["自動発動"],
-      desc: "試合開始から自動発動。攻撃力×1.3・速度×1.2。毎ロル終了時1d10で1が出ると相手の5番目スキルと入れ替わる（革命）。"
+      desc: "試合開始から自動発動。攻撃力×1.3・速度×1.2・プロパガンダ/扇動のCT-1。毎ロル終了時1d10で1が出ると相手の5番目スキルと入れ替わる（革命）。"
     },
     {
       id: "085", no: "085", name: "共産主義", category: "obstruction", categoryLabel: "妨害スキル",
@@ -905,6 +905,16 @@ window.MYOCT_DATA = (function () {
       id: "094", no: "094", name: "エクリプス", category: "obstruction", categoryLabel: "妨害",
       cost: 5, cd: 3, tags: [],
       desc: "相手の上昇したステータスをランダムに一つ解除し、元に戻す。"
+    },
+    {
+      id: "095", no: "095", name: "秩序", category: "buff", categoryLabel: "回復・マナ獲得",
+      cost: 0, cd: 5, tags: [],
+      desc: "マナを2獲得し、低下した分の自分のステータスを全て元に戻す。ペナルティ：戦闘開始から5ターン経過時、対象が［全て］から［ランダムに一つ］に弱体化する。"
+    },
+    {
+      id: "096", no: "096", name: "ドラゴンスレイヤー", category: "buff", categoryLabel: "自己強化・武装",
+      cost: 6, cd: 0, tags: ["除去"],
+      desc: "［大斧槍］を装備し攻撃力8の1回攻撃（通常攻撃にCT1付与）。何もせずターンを終了した次ターンに［龍殺し］（防御無視10ダメージ・体力6未満なら必中）が使用可能。［除去］"
     }
   ];
 

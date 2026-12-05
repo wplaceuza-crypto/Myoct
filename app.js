@@ -465,6 +465,8 @@
     if (p.activeArcherCharge) tags.push("🏹 弦引き(+4)");
     if (p.scytheActive) tags.push("🩸 大鎌装備中");
     if (p.godsWarriorActive) tags.push("⚔️ 大剣装備中");
+    if (p.dragonSlayerActive) tags.push(`🐉 大斧槍装備中${p.dragonSlayerNormalCd > 0 ? `(通常CT:${p.dragonSlayerNormalCd})` : ""}`);
+    if (p.dragonSlayerActive && p.dragonSlayerStrikeReady) tags.push("🐉 龍殺し発動可");
     if (p.phantomTwinActive) tags.push("⚔️ 双剣装備中");
     if (p.coldSleepTurns > 0) tags.push(`🧊 コールドスリープ(残${p.coldSleepTurns})`);
     if (p.iceMeltingStacks > 0) tags.push(`🔥❄️ アイスメルティング×${p.iceMeltingStacks}`);
@@ -628,8 +630,9 @@
 
     // Basic Actions (Normal Attack + Active Trait Buttons side by side)
     const finalAcc = ENG.calcFinalAccuracy(actor, opp);
-    const atkLocked = actor.blindTurns > 0 || actor.coldSleepTurns > 0;
-    $("normal-acc-hint").textContent = actor.coldSleepTurns > 0 ? "睡眠中(不可)" : actor.blindTurns > 0 ? "失明中(不可)" : `確定率 ${finalAcc}%`;
+    const dsNormalLocked = actor.dragonSlayerActive && actor.dragonSlayerNormalCd > 0;
+    const atkLocked = actor.blindTurns > 0 || actor.coldSleepTurns > 0 || dsNormalLocked;
+    $("normal-acc-hint").textContent = actor.coldSleepTurns > 0 ? "睡眠中(不可)" : actor.blindTurns > 0 ? "失明中(不可)" : dsNormalLocked ? `通常CT(${actor.dragonSlayerNormalCd})` : `確定率 ${finalAcc}%`;
     $("btn-normal-atk").disabled = !isMyTurn || atkLocked;
     $("btn-wait").disabled = !isMyTurn;
 
@@ -644,6 +647,10 @@
     const gsBtn = $("btn-discard-greatsword");
     gsBtn.classList.toggle("hidden", !actor.godsWarriorActive);
     gsBtn.disabled = !isMyTurn;
+
+    const dsBtn = $("btn-dragon-slayer-strike");
+    dsBtn.classList.toggle("hidden", !(actor.dragonSlayerActive && actor.dragonSlayerStrikeReady));
+    dsBtn.disabled = !isMyTurn;
 
     // Top Row: Opponent (or P2) Cards
     renderOpponentCardRow($("opp-initial-cards"), [...opp.initialSlots].reverse());
@@ -1298,6 +1305,13 @@
       const rpText = $("input-rp-text").value;
       $("input-rp-text").value = "";
       handleIntent(ctrlIdx, { kind: "action", action: { type: "discard_greatsword", rpText } });
+    });
+
+    $("btn-dragon-slayer-strike").addEventListener("click", () => {
+      const ctrlIdx = getActiveControlPlayerIdx();
+      const rpText = $("input-rp-text").value;
+      $("input-rp-text").value = "";
+      handleIntent(ctrlIdx, { kind: "action", action: { type: "dragon_slayer_strike", rpText } });
     });
 
     $("btn-wait").addEventListener("click", () => {
