@@ -359,6 +359,7 @@
       badge.classList.add("hidden");
     }
     $("btn-open-ct-modal").classList.toggle("hidden", !(isVerify && sessionMode !== "spectator" && viewState && viewState.phase === "battle"));
+    $("btn-battle-deck-save").classList.toggle("hidden", !(sessionMode !== "spectator" && viewState && viewState.phase !== "setup"));
     if (!show) return;
     $("btn-view-auto").className = `btn btn-sm ${localViewMode === "auto" ? "btn-primary" : "btn-secondary"}`;
     $("btn-view-p0").className = `btn btn-sm ${localViewMode === "p0" ? "btn-primary" : "btn-secondary"}`;
@@ -1500,6 +1501,7 @@
       $("view-switcher").classList.add("hidden");
       $("verify-badge").classList.add("hidden");
       $("spectator-badge").classList.add("hidden");
+      $("btn-battle-deck-save").classList.add("hidden");
       $("btn-open-ct-modal").classList.add("hidden");
       $("modal-verify-ct").classList.add("hidden");
       setConnBadge("オフライン", "badge-idle");
@@ -1518,18 +1520,19 @@
       handleIntent(pIdx, { kind: "set_draft_skills", skillIds: [] });
     });
 
-    $("btn-deck-save").addEventListener("click", () => {
-      if (!viewState || viewState.phase !== "setup") return;
-      const pIdx = getActiveSetupPlayerIdx();
-      const p = viewState.players[pIdx];
-      const job = p.jobId ? DATA.getJob(p.jobId) : null;
+    const downloadDeckFile = (p) => {
+      if (!p) return;
+      const job = p.jobId && p.jobId !== "HIDDEN" ? DATA.getJob(p.jobId) : null;
+      const skillIds = viewState && viewState.phase === "setup"
+        ? [...(p.draftSkillIds || [])]
+        : (p.drawnSlots || []).map((sl) => sl.skillId).filter((id) => id && id !== "HIDDEN");
       const payload = {
         format: "myoct-deck-v1",
         savedAt: new Date().toISOString(),
-        jobId: p.jobId || null,
+        jobId: job ? job.id : null,
         jobName: job ? job.name : null,
-        skills: [...p.draftSkillIds],
-        skillNames: p.draftSkillIds.map((id) => {
+        skills: skillIds,
+        skillNames: skillIds.map((id) => {
           const d = DATA.getSkill(id);
           return d ? `${d.no} ${d.name}` : id;
         })
@@ -1544,6 +1547,18 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    $("btn-deck-save").addEventListener("click", () => {
+      if (!viewState || viewState.phase !== "setup") return;
+      const pIdx = getActiveSetupPlayerIdx();
+      downloadDeckFile(viewState.players[pIdx]);
+    });
+
+    $("btn-battle-deck-save").addEventListener("click", () => {
+      if (!viewState || viewState.phase === "setup" || sessionMode === "spectator") return;
+      const ctrlIdx = getActiveControlPlayerIdx();
+      downloadDeckFile(viewState.players[ctrlIdx]);
     });
 
     $("btn-deck-load").addEventListener("click", () => {
