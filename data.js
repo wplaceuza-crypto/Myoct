@@ -464,6 +464,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "006", no: "006", name: "確率的オウム", category: "obstruction", categoryLabel: "妨害スキル",
       cost: 3, cd: 3, tags: [],
+      flavor: "全てを吐き出すかの鳥は\nやがて全てを作り出すだろう",
       desc: "1d100を振り、0-25:相手攻撃力-2 / 26-50:防御力-2 / 51-75:速度-2 / 76-100:確定率-2（2ロール後に消失）。"
     },
     {
@@ -474,6 +475,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "008", no: "008", name: "ワンライフ", category: "obstruction", categoryLabel: "妨害スキル",
       cost: 5, cd: 0, tags: ["除去"],
+      flavor: "その身に宿す根源は一つのみ\n失えば二度と帰らず、\n根源は永久に失われるだろう",
       desc: "1d2を振り、1なら自身、2なら相手に4ロールの間「回復無効」を付与する。［除去］"
     },
     {
@@ -499,6 +501,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "013", no: "013", name: "シュレディンガーの猫", category: "obstruction", categoryLabel: "妨害スキル",
       cost: 3, cd: 0, tags: ["除去"],
+      flavor: "死と生、相反する二柱を持ち合わせた猫は\nやがて混ざり合い影響を及ぼす",
       desc: "1d2を振り、1が出たら自身の体力を1/2(切り上げ)、2が出たら相手の体力を1/2(切り上げ)にする。［除去］"
     },
     {
@@ -520,21 +523,25 @@ window.MYOCT_DATA = (function () {
     {
       id: "017", no: "017", name: "フランケンシュタイン", category: "buff", categoryLabel: "強化スキル",
       cost: 3, cd: 0, tags: ["除去"],
+      flavor: "黄泉より回帰した魂は\n死を宿す肉体へと回帰する",
       desc: "2ロール以内に倒されると体力30・攻撃×1.3で復活し2ロール行動。期間内に相手を倒せないと死亡直前体力分の貫通ダメージ。［除去］"
     },
     {
       id: "018", no: "018", name: "裁判", category: "obstruction", categoryLabel: "妨害スキル",
       cost: 4, cd: 0, tags: ["除去"],
+      flavor: "規則に従い罪を裁く者どもは\nやがて公平性を失い群衆の奴隷となるだろう\n傾きを持った天秤はやがて深淵へと堕ちる",
       desc: "4ロール後に裁判を開廷。その間最も攻撃回数の多い者の全ステータスを×0.75する。［除去］"
     },
     {
       id: "019", no: "019", name: "プロパガンダ", category: "obstruction", categoryLabel: "妨害スキル",
       cost: 3, cd: 0, tags: ["除去"],
+      flavor: "思考を忘却の彼方へ置き去った者たちは\nやがて外なる声によりその思考を取り戻す",
       desc: "3ロールの間、相手の速度を×0.75にする。［除去］"
     },
     {
       id: "020", no: "020", name: "扇動", category: "buff", categoryLabel: "強化スキル",
       cost: 3, cd: 0, tags: ["即効", "除去"],
+      flavor: "指導者の名の元に矮小なる存在は群を成す\n群は圧倒的個を打破し\nやがて個へと回帰する",
       desc: "2ロールの間、自身の速度と攻撃力を×1.3にする。［即効］［除去］"
     },
     {
@@ -551,6 +558,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "023", no: "023", name: "ゴールドラッシュ", category: "buff", categoryLabel: "強化スキル",
       cost: 4, cd: 4, tags: [],
+      flavor: "富は人の目を腐敗させ、人を盲目にする\nその眩い光は何物も逃れられぬ欲望を引き出し\n人々は虫のように集まる",
       desc: "1d3を振り、3が出た場合3ロールの間、自身の防御力×1.3、攻撃力×1.3、速度×0.75にする（切り上げ）。"
     },
     {
@@ -572,11 +580,13 @@ window.MYOCT_DATA = (function () {
     {
       id: "027", no: "027", name: "万有引力の法則", category: "obstruction", categoryLabel: "妨害スキル",
       cost: 4, cd: 0, tags: ["除去"],
+      flavor: "あまねく全ては全てを引き寄せ\nやがて一は全を内包する\n見えざる力は今日も私たちを縛り付ける",
       desc: "3ロールの間、両者の速度をそれぞれ「最大体力÷5（切り上げ）」分下げる。［除去］"
     },
     {
       id: "028", no: "028", name: "回復の劇薬", category: "buff", categoryLabel: "回復スキル",
       cost: 3, cd: 0, tags: [],
+      flavor: "毒と薬は表裏一体、麻酔も使いすぎれば死が訪れ\n毒も量によっては症状を直す\n薬は一体どこから毒なのだろう",
       desc: "1d2を振り、1なら最大体力×0.75回復、2なら最大体力×0.75の自傷ダメージ。"
     },
     {
@@ -622,6 +632,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "037", no: "037", name: "ハイゼンベルクのサイコロ", category: "special", categoryLabel: "特殊スキル",
       cost: 2, cd: 2, tags: [],
+      flavor: "何事も観測しない限り物事は決定せず\nリンゴは青くなり、銅像があると思っていたところは砂漠\n世界は神のサイコロの上で踊らされている",
       desc: "1d100を振り、出た番号のスキルの効果を発動する（存在しない番号なら不発）。"
     },
     {
