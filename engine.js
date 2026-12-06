@@ -813,6 +813,7 @@ window.MYOCT_ENGINE = (function () {
   function applyDamage(state, defender, rawDamage, opts = {}, notes = []) {
     const {
       ignoreDef = 0,
+      ignoreAllDef = false,
       fixedDamage = false,
       pierceAll = false,
       isSkillDamage = false,
@@ -855,7 +856,12 @@ window.MYOCT_ENGINE = (function () {
     }
 
     if (!fixedDamage && !pierceAll) {
-      const effDef = dStats.def - ignoreDef;
+      let effDef = dStats.def;
+      if (ignoreAllDef) {
+        effDef = Math.min(0, dStats.def);
+      } else if (ignoreDef > 0) {
+        effDef = dStats.def > 0 ? Math.max(0, dStats.def - ignoreDef) : dStats.def;
+      }
       dmg = Math.max(0, dmg - effDef);
     } else {
       dmg = Math.max(0, dmg);
@@ -2330,7 +2336,7 @@ window.MYOCT_ENGINE = (function () {
           const archerBonus = actor.activeArcherCharge ? 4 : 0;
           const ninjaBonus = getNinjaSpeedBonus(actor, opp);
           const res = applyDamage(state, opp, 10 + archerBonus + ninjaBonus, {
-            ignoreDef: 999999,
+            ignoreAllDef: true,
             isSkillDamage: true,
             attacker: actor
           }, notes);
