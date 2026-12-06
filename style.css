@@ -1144,10 +1144,169 @@ input[type="text"]:focus, textarea:focus {
 .draft-pool-card.picked-p1 {
   border-color: rgba(239, 68, 68, 0.6);
 }
+.draft-pool-card.picked-p2 {
+  border-color: rgba(34, 197, 94, 0.6);
+}
+.draft-picked-summary.summary-3p {
+  grid-template-columns: repeat(3, 1fr);
+}
 @media (max-width: 640px) {
   .draft-pool-grid,
-  .draft-picked-summary {
+  .draft-picked-summary,
+  .draft-picked-summary.summary-3p {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 3-Player Hybrid Battle Layout (Plan A >= 960px, Plan B < 960px) */
+.opp-3p-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.opp-3p-panel {
+  background: rgba(20, 25, 38, 0.92);
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+.opp-3p-panel:hover:not(.eliminated) {
+  border-color: rgba(239, 68, 68, 0.65);
+}
+.opp-3p-panel.is-target {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.45), 0 6px 18px rgba(239, 68, 68, 0.16);
+}
+.opp-3p-panel.is-active-turn {
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.55);
+}
+.opp-3p-panel.eliminated {
+  opacity: 0.48;
+  cursor: default;
+  filter: grayscale(0.6);
+}
+.opp-3p-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.opp-3p-name {
+  font-weight: 800;
+  font-size: 0.88rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.opp-3p-target-pill {
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.opp-3p-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+.opp-3p-cards-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.opp-3p-cards-wrap .tcg-card {
+  width: 58px;
+  height: 76px;
+  border-radius: 6px;
+}
+.opp-3p-cards-wrap .tcg-name {
+  font-size: 0.56rem;
+}
+.opp-3p-cards-wrap .tcg-info-btn {
+  font-size: 0.62rem;
+  padding: 1px 4px;
+}
+.opp-3p-divider {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.opp-3p-tabs {
+  display: none;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.opp-3p-tab {
+  background: rgba(20, 25, 38, 0.92);
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.opp-3p-tab.is-target {
+  border-color: var(--danger);
+  background: rgba(239, 68, 68, 0.14);
+}
+.opp-3p-tab.eliminated {
+  opacity: 0.48;
+  filter: grayscale(0.6);
+}
+.opp-3p-tab-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.opp-3p-tab-hp {
+  height: 6px;
+  background: #1f2937;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.opp-3p-tab-hp-fill {
+  height: 100%;
+  background: #22c55e;
+}
+
+/* Plan A active on wide screens (>= 960px) when 3P */
+@media (min-width: 960px) {
+  #screen-battle.mode-3p .arena-top {
+    display: none;
+  }
+  #screen-battle.mode-3p .arena-mid {
+    grid-template-columns: 1.55fr 1fr;
+  }
+  #screen-battle.mode-3p .mid-left {
+    display: none;
+  }
+}
+
+/* Plan B active on narrow screens (< 960px) when 3P */
+@media (max-width: 959px) {
+  #screen-battle.mode-3p .opp-3p-split {
+    display: none !important;
+  }
+  #screen-battle.mode-3p .opp-3p-tabs {
+    display: grid !important;
   }
 }
 

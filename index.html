@@ -29,6 +29,7 @@
           <button id="btn-view-auto" class="btn btn-sm btn-primary">自動(手番)</button>
           <button id="btn-view-p0" class="btn btn-sm btn-secondary">P1視点</button>
           <button id="btn-view-p1" class="btn btn-sm btn-secondary">P2視点</button>
+          <button id="btn-view-p2" class="btn btn-sm btn-secondary hidden">P3視点</button>
         </div>
         <span id="verify-badge" class="badge badge-warn hidden">🧪 検証モード</span>
         <span id="spectator-badge" class="badge badge-info hidden">👁 観戦: 0人</span>
@@ -54,11 +55,15 @@
             <input id="input-player-name" type="text" maxlength="24" placeholder="例: binary / ぬこねこ" value="決闘者" />
           </div>
 
-          <!-- Game Mode Selector (Normal vs Free Deck vs Verification) -->
+          <!-- Game Mode Selector (Player Count + 4 Modes) -->
           <div class="mode-switch-box">
             <div class="mode-switch-header">
-              <span class="mode-switch-label">対戦モード選択</span>
-              <span class="muted small">※両者が同じモードでないとマッチング不可（ズル防止）</span>
+              <span class="mode-switch-label">対戦人数・モード選択</span>
+              <span class="muted small">※両者（全員）が同じ人数・モードでないとマッチング不可</span>
+            </div>
+            <div class="btn-row" style="margin-bottom: 8px;">
+              <button id="btn-players-2" class="btn btn-sm btn-primary">👤 2人対戦</button>
+              <button id="btn-players-3" class="btn btn-sm btn-secondary">👥 3人対戦（バトルロワイヤル）</button>
             </div>
             <div class="btn-row">
               <button id="btn-mode-normal" class="btn btn-sm btn-primary">⚔️ 通常モード (MYOCT-)</button>
@@ -66,14 +71,17 @@
               <button id="btn-mode-draft" class="btn btn-sm btn-secondary">🎯 ドラフト戦闘 (DRAFT-)</button>
               <button id="btn-mode-verify" class="btn btn-sm btn-secondary">🧪 検証モード (TEST-)</button>
             </div>
+            <div id="players-3-note" class="verify-note hidden">
+              👥 <strong>3人対戦有効:</strong> 速度順に行動する3人バトルロワイヤル！相手パネル／タブで攻撃対象（🎯 TARGET）を切り替えて戦います。
+            </div>
             <div id="free-mode-note" class="verify-note hidden">
-              🃏 <strong>自由編成モード有効:</strong> 初期スキル以外のスキルを<strong>最大5個</strong>の範囲で自由に組んで通常ルールで対戦（<code>FREE-</code>コード専用）
+              🃏 <strong>自由編成モード有効:</strong> 初期スキル以外のスキルを<strong>最大5個</strong>の範囲で自由に組んで通常ルールで対戦
             </div>
             <div id="draft-mode-note" class="verify-note hidden">
-              🎯 <strong>ドラフト戦闘モード有効:</strong> ランダム20枚のスキルプールから両者が交互に<strong>5枚ずつ</strong>選び合って通常ルールで対戦（<code>DRAFT-</code>コード専用）
+              🎯 <strong>ドラフト戦闘モード有効:</strong> <span id="draft-mode-pool-text">ランダム20枚</span>のスキルプールから順番に<strong>5枚ずつ</strong>選び合って通常ルールで対戦
             </div>
             <div id="verify-mode-note" class="verify-note hidden">
-              🧪 <strong>検証モード有効:</strong> マナ無制限 ／ スキル自由編成 ／ 戦闘中の残りCT変更が可能（<code>TEST-</code>コード専用）
+              🧪 <strong>検証モード有効:</strong> マナ無制限 ／ スキル自由編成 ／ 戦闘中の残りCT変更が可能
             </div>
           </div>
 
@@ -162,10 +170,12 @@
           <div id="local-setup-switcher" class="btn-row hidden">
             <button id="btn-setup-p0" class="btn btn-sm btn-primary">P1 の準備</button>
             <button id="btn-setup-p1" class="btn btn-sm btn-secondary">P2 の準備</button>
+            <button id="btn-setup-p2" class="btn btn-sm btn-secondary hidden">P3 の準備</button>
           </div>
           <div class="ready-pills">
             <span id="p0-ready-pill" class="badge badge-idle">P1: 準備中</span>
             <span id="p1-ready-pill" class="badge badge-idle">P2: 準備中</span>
+            <span id="p2-ready-pill" class="badge badge-idle hidden">P3: 準備中</span>
           </div>
         </div>
       </div>
@@ -200,13 +210,13 @@
             <p class="muted small">編成中のスキルをクリックすると削除できます。下の一覧から好きなスキルを追加してください。</p>
           </div>
 
-          <!-- Draft Battle Mode (20-card alternating pick) -->
+          <!-- Draft Battle Mode (20-card / 30-card alternating pick) -->
           <div id="draft-battle-box" class="hidden">
             <div class="section-head">
-              <h3 style="margin:0;">2. 🎯 ドラフト戦闘（20枚から交互に5枚選択）</h3>
+              <h3 id="draft-battle-title" style="margin:0;">2. 🎯 ドラフト戦闘（20枚から交互に5枚選択）</h3>
             </div>
             <div id="draft-turn-banner" class="draft-turn-banner"></div>
-            <div class="draft-picked-summary">
+            <div id="draft-picked-summary" class="draft-picked-summary">
               <div class="draft-picked-col">
                 <div id="draft-p0-label" class="draft-picked-label">P1 獲得 (0/5)</div>
                 <div id="draft-p0-picks" class="draft-picked-pills"></div>
@@ -214,6 +224,10 @@
               <div class="draft-picked-col">
                 <div id="draft-p1-label" class="draft-picked-label">P2 獲得 (0/5)</div>
                 <div id="draft-p1-picks" class="draft-picked-pills"></div>
+              </div>
+              <div id="draft-p2-col" class="draft-picked-col hidden">
+                <div id="draft-p2-label" class="draft-picked-label">P3 獲得 (0/5)</div>
+                <div id="draft-p2-picks" class="draft-picked-pills"></div>
               </div>
             </div>
             <div id="draft-pool-grid" class="draft-pool-grid"></div>
@@ -248,7 +262,11 @@
       </div>
 
       <div class="arena-board">
-        <!-- TOP ROW: Opponent Cards (Left: Initial 2, Right: Drawn 5+) -->
+        <!-- 3P HYBRID TOP AREA: Wide = Side-by-Side 2 Opponents (Plan A); Narrow = Opponent Target Tabs (Plan B) -->
+        <div id="opp-3p-tabs" class="opp-3p-tabs hidden"></div>
+        <div id="opp-3p-split" class="opp-3p-split hidden"></div>
+
+        <!-- TOP ROW: Opponent Cards (2P always; 3P on narrow screens via Plan B) -->
         <div class="arena-row arena-top">
           <div class="card-tray tray-opp-init">
             <div class="tray-label">相手 初期スキル</div>

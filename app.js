@@ -8,8 +8,10 @@
   let sessionMode = "none"; // "local" | "host" | "guest" | "spectator"
   let myPlayerIdx = 0; // In local mode, switches dynamically or pinned via localViewMode
   let localSetupTab = 0;
-  let localViewMode = "auto"; // "auto" | "p0" | "p1"
-  let lobbyMode = "normal"; // "normal" | "free" | "verify"
+  let localViewMode = "auto"; // "auto" | "p0" | "p1" | "p2"
+  let lobbyMode = "normal"; // "normal" | "free" | "draft" | "verify"
+  let lobbyPlayerCount = 2; // 2 | 3
+  let selectedTargets = {}; // ctrlIdx -> targetIdx (for 3P targeting)
   let spectatorCount = 0;
 
   let hostAuthState = null; // Authoritative state (used by host & local)
@@ -76,11 +78,13 @@
       render();
     } else if (sessionMode === "host") {
       viewState = ENG.getSanitizedState(hostAuthState, 0);
-      NET.send({
-        type: "state_sync",
-        state: ENG.getSanitizedState(hostAuthState, 1),
-        spectatorCount: specCount
-      });
+      for (let gIdx = 1; gIdx < hostAuthState.players.length; gIdx++) {
+        NET.sendTo(gIdx, {
+          type: "state_sync",
+          state: ENG.getSanitizedState(hostAuthState, gIdx),
+          spectatorCount: specCount
+        });
+      }
       NET.sendSpectators({
         type: "state_sync",
         state: ENG.getSpectatorSanitizedState(hostAuthState),
@@ -93,8 +97,17 @@
   function getLocalViewerIdx() {
     if (localViewMode === "p0") return 0;
     if (localViewMode === "p1") return 1;
+    if (localViewMode === "p2" && hostAuthState && hostAuthState.players.length >= 3) return 2;
     if (hostAuthState && hostAuthState.phase === "battle") return hostAuthState.activePlayer;
     return localSetupTab;
+  }
+
+  function getSelectedTargetIdx(ctrlIdx) {
+    if (!viewState || !viewState.players) return 1 - ctrlIdx;
+    const saved = selectedTargets[ctrlIdx];
+    const opp = ENG.getTargetOpponent(viewState, ctrlIdx, Number.isInteger(saved) ? saved : null);
+    selectedTargets[ctrlIdx] = opp.index;
+    return opp.index;
   }
 
   function handleIntent(playerIdx, intent) {
@@ -146,9 +159,11 @@
       case "rematch": {
         const p0Name = hostAuthState.players[0].name;
         const p1Name = hostAuthState.players[1].name;
-        const settings = { ...hostAuthState.settings, p0Name, p1Name };
+        const p2Name = hostAuthState.players[2] ? hostAuthState.players[2].name : "プレイヤー3";
+        const settings = { ...hostAuthState.settings, p0Name, p1Name, p2Name };
         hostAuthState = ENG.createGameState(settings);
         selectedMulligan.clear();
+        selectedTargets = {};
         res = { ok: true };
         break;
       }
@@ -158,7 +173,7 @@
       if (playerIdx === myPlayerIdx || sessionMode === "local") {
         alert(res.error);
       } else {
-        NET.send({ type: "error", message: res.error });
+        NET.sendTo(playerIdx, { type: "error", message: res.error });
       }
       return;
     }
@@ -178,18 +193,21 @@
       else if (statusType === "waiting" || statusType === "connecting") setConnBadge("接続待機中", "badge-warn");
       else if (statusType === "error") setConnBadge("エラー/切断", "badge-err");
     },
-    onConnected({ mode, playerIdx, gameMode, verifyMode, freeDeckMode, draftBattleMode }) {
+    onConnected({ mode, playerIdx, playerCount, gameMode, verifyMode, freeDeckMode, draftBattleMode }) {
       sessionMode = mode;
       myPlayerIdx = playerIdx;
       selectedMulligan.clear();
-      const myName = ($("input-player-name").value || "").trim() || (playerIdx === 0 ? "プレイヤー1" : "プレイヤー2");
+      selectedTargets = {};
+      const pc = Number(playerCount) === 3 ? 3 : 2;
+      const myName = ($("input-player-name").value || "").trim() || `プレイヤー${playerIdx + 1}`;
       const isVerify = !!verifyMode || gameMode === "verify";
       const isFree = !!freeDeckMode || gameMode === "free";
       const isDraft = !!draftBattleMode || gameMode === "draft";
 
       if (mode === "local") {
+        const pLabel = pc === 3 ? "3人" : "2人";
         setConnBadge(
-          isVerify ? "🧪 検証(ローカル)" : isFree ? "🃏 自由編成(ローカル)" : isDraft ? "🎯 ドラフト(ローカル)" : "ローカル2人対戦",
+          isVerify ? `🧪 検証(${pLabel})` : isFree ? `🃏 自由編成(${pLabel})` : isDraft ? `🎯 ドラフト(${pLabel})` : `ローカル${pLabel}対戦`,
           "badge-ok"
         );
         hostAuthState = ENG.createGameState({
@@ -197,8 +215,10 @@
           verifyMode: isVerify,
           freeDeckMode: isFree,
           draftBattleMode: isDraft,
+          playerCount: pc,
           p0Name: myName,
-          p1Name: "プレイヤー2"
+          p1Name: "プレイヤー2",
+          p2Name: "プレイヤー3"
         });
         localSetupTab = 0;
         broadcastState();
@@ -208,13 +228,22 @@
           verifyMode: isVerify,
           freeDeckMode: isFree,
           draftBattleMode: isDraft,
+          playerCount: pc,
           p0Name: myName,
-          p1Name: "ゲスト"
+          p1Name: "ゲスト1",
+          p2Name: "ゲスト2"
         });
-        // Wait for guest handshake to verify mode match before syncing
+        // Wait for guest hello handshake(s)
       } else if (mode === "guest") {
         // Send our player name & mode to host for anti-cheat verification
-        NET.send({ type: "hello", name: myName, verifyMode: isVerify, freeDeckMode: isFree, draftBattleMode: isDraft });
+        NET.send({
+          type: "hello",
+          name: myName,
+          playerCount: pc,
+          verifyMode: isVerify,
+          freeDeckMode: isFree,
+          draftBattleMode: isDraft
+        });
       } else if (mode === "spectator") {
         setConnBadge("👁 観戦中（秘匿）", "badge-info");
         updateSpectatorBadge(1);
@@ -236,27 +265,30 @@
         NET.sendSpectators({ type: "spectator_count", spectatorCount: count });
       }
     },
-    onMessage(msg) {
+    onMessage(msg, fromIdx = 1) {
       if (!msg || !msg.type) return;
       if (sessionMode === "host") {
+        const guestSeat = Number.isInteger(fromIdx) && fromIdx >= 1 ? fromIdx : 1;
         if (msg.type === "hello" && hostAuthState) {
           if (
             !!msg.verifyMode !== !!hostAuthState.settings.verifyMode ||
             !!msg.freeDeckMode !== !!hostAuthState.settings.freeDeckMode ||
-            !!msg.draftBattleMode !== !!hostAuthState.settings.draftBattleMode
+            !!msg.draftBattleMode !== !!hostAuthState.settings.draftBattleMode ||
+            (Number(msg.playerCount) || 2) !== (hostAuthState.settings.playerCount || 2)
           ) {
-            NET.send({
+            NET.sendTo(guestSeat, {
               type: "reject",
-              message: "モードが一致しません！（通常／自由編成／ドラフト戦闘／検証モードが異なる場合はマッチングできません）"
+              message: "モードまたは人数が一致しません！（人数とモードを揃えて接続してください）"
             });
-            setLobbyStatus("モード不一致の相手からの接続を拒否しました。", "error");
-            setTimeout(() => NET.cleanup(), 300);
+            setLobbyStatus("モード/人数不一致の相手からの接続を拒否しました。", "error");
             return;
           }
-          hostAuthState.players[1].name = (msg.name || "ゲスト").slice(0, 24);
+          if (hostAuthState.players[guestSeat]) {
+            hostAuthState.players[guestSeat].name = (msg.name || `ゲスト${guestSeat}`).slice(0, 24);
+          }
           broadcastState();
         } else if (msg.type === "intent") {
-          handleIntent(1, msg.intent);
+          handleIntent(guestSeat, msg.intent);
         }
       } else if (sessionMode === "guest" || sessionMode === "spectator") {
         if (msg.type === "reject") {
@@ -295,6 +327,7 @@
     if (sessionMode === "local") {
       if (localViewMode === "p0") return 0;
       if (localViewMode === "p1") return 1;
+      if (localViewMode === "p2" && viewState.players.length >= 3) return 2;
       return viewState.activePlayer;
     }
     return myPlayerIdx;
@@ -303,18 +336,24 @@
   function renderViewSwitcher() {
     const show = sessionMode === "local" && viewState && viewState.phase !== "setup";
     $("view-switcher").classList.toggle("hidden", !show);
+    const is3P = !!(viewState && viewState.players && viewState.players.length === 3);
+    $("btn-view-p2").classList.toggle("hidden", !is3P);
     const isVerify = !!(viewState && viewState.settings && viewState.settings.verifyMode);
     const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode);
     const isDraft = !!(viewState && viewState.settings && viewState.settings.draftBattleMode);
     const badge = $("verify-badge");
+    const p3Tag = is3P ? "・3人戦" : "";
     if (isVerify) {
-      badge.textContent = "🧪 検証モード";
+      badge.textContent = `🧪 検証モード${p3Tag}`;
       badge.classList.remove("hidden");
     } else if (isFree) {
-      badge.textContent = "🃏 自由編成モード";
+      badge.textContent = `🃏 自由編成${p3Tag}`;
       badge.classList.remove("hidden");
     } else if (isDraft) {
-      badge.textContent = "🎯 ドラフト戦闘";
+      badge.textContent = `🎯 ドラフト戦闘${p3Tag}`;
+      badge.classList.remove("hidden");
+    } else if (is3P) {
+      badge.textContent = "👥 3人対戦";
       badge.classList.remove("hidden");
     } else {
       badge.classList.add("hidden");
@@ -324,6 +363,7 @@
     $("btn-view-auto").className = `btn btn-sm ${localViewMode === "auto" ? "btn-primary" : "btn-secondary"}`;
     $("btn-view-p0").className = `btn btn-sm ${localViewMode === "p0" ? "btn-primary" : "btn-secondary"}`;
     $("btn-view-p1").className = `btn btn-sm ${localViewMode === "p1" ? "btn-primary" : "btn-secondary"}`;
+    $("btn-view-p2").className = `btn btn-sm ${localViewMode === "p2" ? "btn-primary" : "btn-secondary"}`;
   }
 
   function render() {
@@ -346,12 +386,19 @@
     $("setup-spectator-wait").classList.toggle("hidden", !isSpectator);
     $("setup-player-grid").classList.toggle("hidden", isSpectator);
 
+    const is3P = viewState.players.length === 3;
     const p0 = viewState.players[0];
     const p1 = viewState.players[1];
+    const p2 = viewState.players[2] || null;
     $("p0-ready-pill").textContent = `${p0.name}: ${p0.ready ? "準備完了！" : "準備中"}`;
     $("p0-ready-pill").className = `badge ${p0.ready ? "badge-ok" : "badge-idle"}`;
     $("p1-ready-pill").textContent = `${p1.name}: ${p1.ready ? "準備完了！" : "準備中"}`;
     $("p1-ready-pill").className = `badge ${p1.ready ? "badge-ok" : "badge-idle"}`;
+    $("p2-ready-pill").classList.toggle("hidden", !is3P);
+    if (is3P && p2) {
+      $("p2-ready-pill").textContent = `${p2.name}: ${p2.ready ? "準備完了！" : "準備中"}`;
+      $("p2-ready-pill").className = `badge ${p2.ready ? "badge-ok" : "badge-idle"}`;
+    }
     if (isSpectator) {
       $("local-setup-switcher").classList.add("hidden");
       return;
@@ -361,9 +408,11 @@
     const p = viewState.players[pIdx];
 
     $("local-setup-switcher").classList.toggle("hidden", sessionMode !== "local");
+    $("btn-setup-p2").classList.toggle("hidden", !is3P);
     if (sessionMode === "local") {
       $("btn-setup-p0").className = `btn btn-sm ${localSetupTab === 0 ? "btn-primary" : "btn-secondary"}`;
       $("btn-setup-p1").className = `btn btn-sm ${localSetupTab === 1 ? "btn-primary" : "btn-secondary"}`;
+      $("btn-setup-p2").className = `btn btn-sm ${localSetupTab === 2 ? "btn-primary" : "btn-secondary"}`;
     }
 
     // Jobs (verifyOnly jobs are shown exclusively in Verification Mode!)
@@ -475,8 +524,15 @@
   }
 
   function renderDraftBattlePool() {
+    const is3P = viewState.players.length === 3;
+    const poolSize = (viewState.draftPool || []).length || (is3P ? 30 : 20);
+    $("draft-battle-title").textContent = `2. 🎯 ドラフト戦闘（${poolSize}枚から順番に5枚選択）`;
+    $("draft-picked-summary").classList.toggle("summary-3p", is3P);
+    $("draft-p2-col").classList.toggle("hidden", !is3P);
+
     const p0 = viewState.players[0];
     const p1 = viewState.players[1];
+    const p2 = viewState.players[2] || null;
     const pickerIdx = viewState.draftPicker;
     const isLocal = sessionMode === "local";
     const canIPick = pickerIdx !== -1 && (isLocal || pickerIdx === myPlayerIdx);
@@ -484,10 +540,10 @@
     const banner = $("draft-turn-banner");
     if (pickerIdx === -1) {
       banner.className = "draft-turn-banner done";
-      banner.textContent = "✅ ドラフト完了！両者とも5枚選択済み — 役職を選んで「準備完了！」を押してください";
+      banner.textContent = "✅ ドラフト完了！全員5枚選択済み — 役職を選んで「準備完了！」を押してください";
     } else if (canIPick) {
       banner.className = "draft-turn-banner";
-      banner.textContent = `🎯 【${viewState.players[pickerIdx].name}】の選択ターン！下の20枚から1枚選んでください（${viewState.players[pickerIdx].draftSkillIds.length}/5枚）`;
+      banner.textContent = `🎯 【${viewState.players[pickerIdx].name}】の選択ターン！下の${poolSize}枚から1枚選んでください（${viewState.players[pickerIdx].draftSkillIds.length}/5枚）`;
     } else {
       banner.className = "draft-turn-banner waiting";
       banner.textContent = `⏳ 【${viewState.players[pickerIdx].name}】がスキルを選択中です...`;
@@ -505,6 +561,10 @@
     };
     renderPicks($("draft-p0-picks"), p0.draftSkillIds);
     renderPicks($("draft-p1-picks"), p1.draftSkillIds);
+    if (is3P && p2) {
+      $("draft-p2-label").textContent = `${p2.name} (${p2.draftSkillIds.length}/5)`;
+      renderPicks($("draft-p2-picks"), p2.draftSkillIds);
+    }
 
     const grid = $("draft-pool-grid");
     grid.innerHTML = "";
@@ -699,11 +759,20 @@
   function renderBattle() {
     hideTooltip();
     const isSpectator = sessionMode === "spectator";
+    const is3P = viewState.players.length === 3;
     const ctrlIdx = isSpectator ? 0 : getActiveControlPlayerIdx();
-    const oppIdx = 1 - ctrlIdx;
+    const oppIdx = getSelectedTargetIdx(ctrlIdx);
     const actor = viewState.players[ctrlIdx];
     const opp = viewState.players[oppIdx];
-    const isMyTurn = !isSpectator && viewState.phase === "battle" && viewState.activePlayer === ctrlIdx;
+    const isMyTurn = !isSpectator && viewState.phase === "battle" && viewState.activePlayer === ctrlIdx && actor.hp > 0;
+
+    $("screen-battle").classList.toggle("mode-3p", is3P);
+    $("opp-3p-split").classList.toggle("hidden", !is3P);
+    $("opp-3p-tabs").classList.toggle("hidden", !is3P);
+
+    if (is3P) {
+      render3POpponents(ctrlIdx, oppIdx);
+    }
 
     // Hide action controls & RP composer for spectators
     document.querySelector(".action-dock").classList.toggle("hidden", isSpectator);
@@ -715,7 +784,7 @@
     if (viewState.phase === "finished") {
       vBanner.classList.remove("hidden");
       if (viewState.winner === "draw") {
-        $("victory-title").textContent = "🏆 引き分け！両者相打ち！";
+        $("victory-title").textContent = "🏆 引き分け！全員相打ち！";
       } else {
         $("victory-title").textContent = `🏆 【${viewState.players[viewState.winner].name}】の勝利！！`;
       }
@@ -723,7 +792,7 @@
       vBanner.classList.add("hidden");
     }
 
-    // HUDs (Left = Opponent / P2, Right = Self / P1)
+    // HUDs (Left = Selected Opponent, Right = Self)
     renderHudCard($("hud-opp"), opp, actor, viewState.activePlayer === oppIdx && viewState.phase === "battle", false);
     renderHudCard($("hud-self"), actor, opp, viewState.activePlayer === ctrlIdx && viewState.phase === "battle", !isSpectator);
 
@@ -738,10 +807,10 @@
       banner.textContent = `👁 秘匿観戦中 — 現在【${activeP.name}】のターン（Turn ${activeP.turn + 1}）`;
     } else if (isMyTurn && actor.bonusActionAvailable) {
       banner.className = "turn-banner instant";
-      banner.textContent = `⚡ 【${actor.name}】［即効］発動中！もう1つ追加行動できます（Turn ${actor.turn + 1}）`;
+      banner.textContent = `⚡ 【${actor.name}】［即効］発動中！もう1つ追加行動できます（Turn ${actor.turn + 1}）${is3P ? ` ｜ 🎯 対象: ${opp.name}` : ""}`;
     } else if (isMyTurn) {
       banner.className = "turn-banner";
-      banner.textContent = `⚔️ 【${actor.name}】のターン（Turn ${actor.turn + 1}）— カードまたは通常攻撃を選択`;
+      banner.textContent = `⚔️ 【${actor.name}】のターン（Turn ${actor.turn + 1}）${is3P ? `｜ 🎯 対象: ${opp.name}（相手クリックで切替）` : "— カードまたは通常攻撃を選択"}`;
     } else {
       banner.className = "turn-banner waiting";
       banner.textContent = `⏳ 【${viewState.players[viewState.activePlayer].name}】の行動を待っています...`;
@@ -750,7 +819,8 @@
     // Basic Actions (Normal Attack + Active Trait Buttons side by side)
     const finalAcc = ENG.calcFinalAccuracy(actor, opp);
     const dsNormalLocked = actor.dragonSlayerActive && actor.dragonSlayerNormalCd > 0;
-    const atkLocked = actor.blindTurns > 0 || actor.coldSleepTurns > 0 || dsNormalLocked;
+    const atkLocked = actor.blindTurns > 0 || actor.coldSleepTurns > 0 || dsNormalLocked || opp.hp <= 0;
+    $("btn-normal-atk").firstChild.textContent = is3P ? `⚔️ ${opp.name}へ通常攻撃 ` : "⚔️ 通常攻撃発動 ";
     $("normal-acc-hint").textContent = actor.coldSleepTurns > 0 ? "睡眠中(不可)" : actor.blindTurns > 0 ? "失明中(不可)" : dsNormalLocked ? `通常CT(${actor.dragonSlayerNormalCd})` : `確定率 ${finalAcc}%`;
     $("btn-normal-atk").disabled = !isMyTurn || atkLocked;
     $("btn-wait").disabled = !isMyTurn;
@@ -961,6 +1031,84 @@
     $("modal-skill-info").classList.remove("hidden");
   }
 
+  function render3POpponents(ctrlIdx, selectedOppIdx) {
+    const opponents = viewState.players.filter((p) => p.index !== ctrlIdx);
+    const actor = viewState.players[ctrlIdx];
+
+    // Plan A: Side-by-side 2-opponent panels (wide screens >= 960px)
+    const split = $("opp-3p-split");
+    split.innerHTML = "";
+    // Plan B: Compact target tabs (narrow screens < 960px)
+    const tabs = $("opp-3p-tabs");
+    tabs.innerHTML = "";
+
+    for (const op of opponents) {
+      const isTarget = op.index === selectedOppIdx;
+      const isDead = op.hp <= 0;
+      const isActiveTurn = viewState.activePlayer === op.index && viewState.phase === "battle";
+      const job = op.jobId && op.jobId !== "HIDDEN" ? DATA.getJob(op.jobId) : null;
+      const eff = ENG.getEffectiveStats(op);
+      const hpPct = Math.max(0, Math.min(100, (op.hp / Math.max(1, op.maxHp)) * 100));
+      const accToOp = ENG.calcFinalAccuracy(actor, op);
+
+      const selectThisTarget = () => {
+        if (isDead) return;
+        selectedTargets[ctrlIdx] = op.index;
+        renderBattle();
+      };
+
+      // Plan A panel
+      const panel = document.createElement("div");
+      panel.className = `opp-3p-panel ${isTarget ? "is-target" : ""} ${isActiveTurn ? "is-active-turn" : ""} ${isDead ? "eliminated" : ""}`;
+      panel.innerHTML = `
+        <div class="opp-3p-head">
+          <div class="opp-3p-name">
+            <span>${job ? job.icon : "❓"} ${escapeHtml(op.name)}</span>
+            <span class="muted small">${job ? escapeHtml(job.name) : ""}</span>
+            ${isDead ? `<span class="badge badge-err">💀 脱落</span>` : isTarget ? `<span class="opp-3p-target-pill">🎯 TARGET (確${accToOp}%)</span>` : `<span class="muted small">クリックで照準</span>`}
+          </div>
+          <div class="opp-3p-stats mono">
+            <span>💧${viewState.settings.verifyMode ? "∞" : op.mana}</span>
+            <span>⚔️${eff.atk}</span>
+            <span>🛡${eff.def}</span>
+            <span>💨${eff.spd}</span>
+            <span>🎯${eff.acc}%</span>
+            <span>T:${op.turn}</span>
+          </div>
+        </div>
+        <div class="hp-bar-wrap" style="height:16px;">
+          <div class="hp-bar-fill" style="width:${hpPct}%"></div>
+          <div class="hp-bar-text mono" style="font-size:0.72rem;">体力 ${op.hp} / ${op.maxHp}${op.shield > 0 ? ` (+🛡️${op.shield})` : ""}</div>
+        </div>
+        <div class="opp-3p-cards-wrap">
+          <div class="card-row opp-3p-drawn"></div>
+          <div class="opp-3p-divider"></div>
+          <div class="card-row opp-3p-init"></div>
+        </div>
+      `;
+      renderOpponentCardRow(panel.querySelector(".opp-3p-drawn"), op.drawnSlots);
+      renderOpponentCardRow(panel.querySelector(".opp-3p-init"), op.initialSlots);
+      panel.addEventListener("click", (e) => {
+        if (e.target.closest(".tcg-info-btn")) return;
+        selectThisTarget();
+      });
+      split.appendChild(panel);
+
+      // Plan B tab
+      const tab = document.createElement("div");
+      tab.className = `opp-3p-tab ${isTarget ? "is-target" : ""} ${isDead ? "eliminated" : ""}`;
+      tab.innerHTML = `
+        <div class="opp-3p-tab-top">
+          <span>${isTarget && !isDead ? "🎯 " : ""}${job ? job.icon : "❓"} ${escapeHtml(op.name)}${isDead ? " 💀" : ""}</span>
+          <span class="mono small">HP ${op.hp}/${op.maxHp} · 💧${viewState.settings.verifyMode ? "∞" : op.mana}</span>
+        </div>
+        <div class="opp-3p-tab-hp"><div class="opp-3p-tab-hp-fill" style="width:${hpPct}%"></div></div>
+      `;
+      tab.addEventListener("click", selectThisTarget);
+      tabs.appendChild(tab);
+    }
+  }
+
   function renderOpponentCardRow(container, slots) {
     container.innerHTML = "";
     const finished = viewState && viewState.phase === "finished";
@@ -1018,7 +1166,7 @@
     for (const sl of slots) {
       const def = DATA.getSkill(sl.skillId);
       if (!def) continue;
-      const check = ENG.canUseSlot(viewState, ctrlIdx, sl);
+      const check = ENG.canUseSlot(viewState, ctrlIdx, sl, getSelectedTargetIdx(ctrlIdx));
       const cost = ENG.getSkillCost(actor, def);
       const canClick = isMyTurn && check.ok;
 
@@ -1065,7 +1213,7 @@
         $("input-rp-text").value = "";
         handleIntent(ctrlIdx, {
           kind: "action",
-          action: { type: "skill", skillId: sl.skillId, rpText }
+          action: { type: "skill", skillId: sl.skillId, targetIdx: getSelectedTargetIdx(ctrlIdx), rpText }
         });
       };
 
@@ -1103,7 +1251,7 @@
         $("input-rp-text").value = "";
         handleIntent(ctrlIdx, {
           kind: "action",
-          action: { type: "skill", skillId: "066", extraTarget: n, rpText }
+          action: { type: "skill", skillId: "066", extraTarget: n, targetIdx: getSelectedTargetIdx(ctrlIdx), rpText }
         });
       });
       grid.appendChild(b);
@@ -1193,23 +1341,38 @@
 
   function wireEvents() {
     const updateLobbyModeUi = () => {
+      const p3 = lobbyPlayerCount === 3;
+      const sfx = p3 ? "3" : "";
+      $("btn-players-2").className = `btn btn-sm ${!p3 ? "btn-primary" : "btn-secondary"}`;
+      $("btn-players-3").className = `btn btn-sm ${p3 ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-normal").className = `btn btn-sm ${lobbyMode === "normal" ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-free").className = `btn btn-sm ${lobbyMode === "free" ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-draft").className = `btn btn-sm ${lobbyMode === "draft" ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-verify").className = `btn btn-sm ${lobbyMode === "verify" ? "btn-primary" : "btn-secondary"}`;
+      $("btn-mode-normal").textContent = `⚔️ 通常モード (MYOCT${sfx}-)`;
+      $("btn-mode-free").textContent = `🃏 自由編成モード (FREE${sfx}-)`;
+      $("btn-mode-draft").textContent = `🎯 ドラフト戦闘 (DRAFT${sfx}-)`;
+      $("btn-mode-verify").textContent = `🧪 検証モード (TEST${sfx}-)`;
+      $("players-3-note").classList.toggle("hidden", !p3);
       $("free-mode-note").classList.toggle("hidden", lobbyMode !== "free");
       $("draft-mode-note").classList.toggle("hidden", lobbyMode !== "draft");
       $("verify-mode-note").classList.toggle("hidden", lobbyMode !== "verify");
-      $("input-join-code").placeholder =
-        lobbyMode === "verify" ? "例: TEST-A3K9P2" : lobbyMode === "free" ? "例: FREE-A3K9P2" : lobbyMode === "draft" ? "例: DRAFT-A3K9P2" : "例: MYOCT-A3K9P2";
+      $("draft-mode-pool-text").textContent = p3 ? "ランダム30枚" : "ランダム20枚";
+      $("btn-local").textContent = `🎮 ローカル${lobbyPlayerCount}人対戦（ドラフトから）`;
+      $("btn-preview-2p").textContent = `👁 ${lobbyPlayerCount}人対戦UIプレビュー（即バトル）`;
+      const prefix =
+        lobbyMode === "verify" ? `TEST${sfx}` : lobbyMode === "free" ? `FREE${sfx}` : lobbyMode === "draft" ? `DRAFT${sfx}` : `MYOCT${sfx}`;
+      $("input-join-code").placeholder = `例: ${prefix}-A3K9P2`;
     };
+    $("btn-players-2").addEventListener("click", () => { lobbyPlayerCount = 2; updateLobbyModeUi(); });
+    $("btn-players-3").addEventListener("click", () => { lobbyPlayerCount = 3; updateLobbyModeUi(); });
     $("btn-mode-normal").addEventListener("click", () => { lobbyMode = "normal"; updateLobbyModeUi(); });
     $("btn-mode-free").addEventListener("click", () => { lobbyMode = "free"; updateLobbyModeUi(); });
     $("btn-mode-draft").addEventListener("click", () => { lobbyMode = "draft"; updateLobbyModeUi(); });
     $("btn-mode-verify").addEventListener("click", () => { lobbyMode = "verify"; updateLobbyModeUi(); });
 
     $("btn-host").addEventListener("click", () => {
-      NET.hostWithCode(lobbyMode);
+      NET.hostWithCode(lobbyMode, lobbyPlayerCount);
     });
 
     $("btn-copy-code").addEventListener("click", () => {
@@ -1221,16 +1384,16 @@
     });
 
     $("btn-join").addEventListener("click", () => {
-      NET.joinWithCode($("input-join-code").value, lobbyMode);
+      NET.joinWithCode($("input-join-code").value, lobbyMode, lobbyPlayerCount);
     });
 
     $("btn-spectate").addEventListener("click", () => {
-      NET.spectateWithCode($("input-join-code").value, lobbyMode);
+      NET.spectateWithCode($("input-join-code").value, lobbyMode, lobbyPlayerCount);
     });
 
     $("btn-local").addEventListener("click", () => {
       localViewMode = "auto";
-      NET.startLocal(lobbyMode);
+      NET.startLocal(lobbyMode, lobbyPlayerCount);
     });
 
     $("btn-preview-2p").addEventListener("click", () => {
@@ -1239,33 +1402,42 @@
       myPlayerIdx = 0;
       localViewMode = "p0";
       selectedMulligan.clear();
+      selectedTargets = {};
+      const pc = lobbyPlayerCount;
       const myName = ($("input-player-name").value || "").trim() || "プレイヤー1";
       const isVerify = lobbyMode === "verify";
       const isFree = lobbyMode === "free";
       const isDraft = lobbyMode === "draft";
-      setConnBadge(isVerify ? "🧪 検証UIプレビュー" : isFree ? "🃏 自由編成プレビュー" : isDraft ? "🎯 ドラフトプレビュー" : "2人対戦UIプレビュー", "badge-info");
+      const pLabel = pc === 3 ? "3人" : "2人";
+      setConnBadge(isVerify ? `🧪 検証プレビュー(${pLabel})` : isFree ? `🃏 自由編成(${pLabel})` : isDraft ? `🎯 ドラフト(${pLabel})` : `${pLabel}対戦UIプレビュー`, "badge-info");
       hostAuthState = ENG.createGameState({
         hideSecretInfo: true,
         verifyMode: isVerify,
         freeDeckMode: isFree,
         draftBattleMode: isDraft,
+        playerCount: pc,
         p0Name: myName,
-        p1Name: "対戦相手（P2）"
+        p1Name: isVerify ? "検証用ダミー（P2）" : "対戦相手（P2）",
+        p2Name: "対戦相手（P3）"
       });
-      ENG.selectJob(hostAuthState, 0, isVerify ? "fighter" : "archer");
-      ENG.selectJob(hostAuthState, 1, isVerify ? "verify_dummy" : "samurai");
+      ENG.selectJob(hostAuthState, 0, isVerify ? "fighter" : "knight");
+      ENG.selectJob(hostAuthState, 1, isVerify ? "verify_dummy" : "gunman");
+      if (pc === 3) ENG.selectJob(hostAuthState, 2, "priest");
       if (isFree) {
         const poolIds = DATA.getPoolSkills().filter((s) => s.id !== "064").map((s) => s.id);
         ENG.setDraftSkills(hostAuthState, 0, poolIds.slice(0, 5));
         ENG.setDraftSkills(hostAuthState, 1, poolIds.slice(5, 10));
+        if (pc === 3) ENG.setDraftSkills(hostAuthState, 2, poolIds.slice(10, 15));
       } else if (isDraft) {
-        for (let k = 0; k < 10 && hostAuthState.draftPicker !== -1; k++) {
+        const totalPicks = pc * 5;
+        for (let k = 0; k < totalPicks && hostAuthState.draftPicker !== -1; k++) {
           const avail = hostAuthState.draftPool.find((e) => e.pickedBy === null);
           if (avail) ENG.pickDraftSkill(hostAuthState, hostAuthState.draftPicker, avail.skillId);
         }
       }
       ENG.setPlayerReady(hostAuthState, 0, true, myName);
       ENG.setPlayerReady(hostAuthState, 1, true, isVerify ? "検証用ダミー（P2）" : "対戦相手（P2）");
+      if (pc === 3) ENG.setPlayerReady(hostAuthState, 2, true, "対戦相手（P3）");
       broadcastState();
     });
 
@@ -1279,6 +1451,10 @@
     });
     $("btn-view-p1").addEventListener("click", () => {
       localViewMode = "p1";
+      broadcastState();
+    });
+    $("btn-view-p2").addEventListener("click", () => {
+      localViewMode = "p2";
       broadcastState();
     });
 
@@ -1403,6 +1579,11 @@
       selectedMulligan.clear();
       renderSetup();
     });
+    $("btn-setup-p2").addEventListener("click", () => {
+      localSetupTab = 2;
+      selectedMulligan.clear();
+      renderSetup();
+    });
 
     $("btn-mulligan").addEventListener("click", () => {
       const pIdx = getActiveSetupPlayerIdx();
@@ -1425,7 +1606,7 @@
       const ctrlIdx = getActiveControlPlayerIdx();
       const rpText = $("input-rp-text").value;
       $("input-rp-text").value = "";
-      handleIntent(ctrlIdx, { kind: "action", action: { type: "normal_attack", rpText } });
+      handleIntent(ctrlIdx, { kind: "action", action: { type: "normal_attack", targetIdx: getSelectedTargetIdx(ctrlIdx), rpText } });
     });
 
     $("btn-archer-draw").addEventListener("click", () => {
@@ -1453,7 +1634,7 @@
       const ctrlIdx = getActiveControlPlayerIdx();
       const rpText = $("input-rp-text").value;
       $("input-rp-text").value = "";
-      handleIntent(ctrlIdx, { kind: "action", action: { type: "dragon_slayer_strike", rpText } });
+      handleIntent(ctrlIdx, { kind: "action", action: { type: "dragon_slayer_strike", targetIdx: getSelectedTargetIdx(ctrlIdx), rpText } });
     });
 
     $("btn-wait").addEventListener("click", () => {

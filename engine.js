@@ -109,6 +109,8 @@ window.MYOCT_ENGINE = (function () {
       reloadedIds: [], // 007 リロード: already-reloaded skill IDs (cannot be chosen again)
       lifeClingLeft: 0,
       // Combat flags
+      lastTargetIdx: -1,
+      eliminated: false,
       attackedLastRoll: false,
       attackedThisRoll: false,
       bonusActionAvailable: false,
@@ -182,30 +184,64 @@ window.MYOCT_ENGINE = (function () {
   }
 
   function createGameState(settings = {}) {
+    const playerCount = Number(settings.playerCount) === 3 ? 3 : 2;
     const isDraftBattle = !!settings.draftBattleMode;
     const draftPool = isDraftBattle
-      ? drawRandomSkills(20, ["064"]).map((skillId) => ({ skillId, pickedBy: null }))
+      ? drawRandomSkills(playerCount === 3 ? 30 : 20, ["064"]).map((skillId) => ({ skillId, pickedBy: null }))
       : [];
+    const players = [
+      createPlayerState(0, settings.p0Name || "プレイヤー1"),
+      createPlayerState(1, settings.p1Name || "プレイヤー2")
+    ];
+    if (playerCount === 3) {
+      players.push(createPlayerState(2, settings.p2Name || "プレイヤー3"));
+    }
     return {
       phase: "setup",
       settings: {
         hideSecretInfo: settings.hideSecretInfo ?? true,
         verifyMode: !!settings.verifyMode,
         freeDeckMode: !!settings.freeDeckMode,
-        draftBattleMode: isDraftBattle
+        draftBattleMode: isDraftBattle,
+        playerCount
       },
       draftPool,
-      draftPicker: isDraftBattle ? randInt(0, 1) : -1,
+      draftPicker: isDraftBattle ? randInt(0, playerCount - 1) : -1,
+      turnOrder: players.map((p) => p.index),
       activePlayer: 0,
       globalRolls: 0,
       winner: null,
       logSeq: 1,
       logs: [],
-      players: [
-        createPlayerState(0, settings.p0Name || "プレイヤー1"),
-        createPlayerState(1, settings.p1Name || "プレイヤー2")
-      ]
+      players
     };
+  }
+
+  function getTargetOpponent(state, actorIdx, preferredTargetIdx = null) {
+    const players = state.players;
+    const isValidLiving = (idx) =>
+      Number.isInteger(idx) && idx >= 0 && idx < players.length && idx !== actorIdx && players[idx].hp > 0;
+    if (isValidLiving(preferredTargetIdx)) return players[preferredTargetIdx];
+    const actor = players[actorIdx];
+    if (actor && isValidLiving(actor.lastTargetIdx)) return players[actor.lastTargetIdx];
+    const firstLiving = players.find((p) => p.index !== actorIdx && p.hp > 0);
+    if (firstLiving) return firstLiving;
+    return players.find((p) => p.index !== actorIdx) || players[0];
+  }
+
+  function getNextLivingPlayerIdx(state, currentIdx) {
+    const order = (state.turnOrder && state.turnOrder.length === state.players.length)
+      ? state.turnOrder
+      : state.players.map((p) => p.index);
+    const pos = order.indexOf(currentIdx);
+    const start = pos === -1 ? 0 : pos;
+    for (let step = 1; step <= order.length; step++) {
+      const candidate = order[(start + step) % order.length];
+      if (state.players[candidate] && state.players[candidate].hp > 0) {
+        return candidate;
+      }
+    }
+    return currentIdx;
   }
 
   function addLog(state, entry) {
@@ -307,14 +343,14 @@ window.MYOCT_ENGINE = (function () {
       }
     }
     p.ready = !!ready;
-    if (state.players[0].ready && state.players[1].ready) startBattle(state);
+    if (state.players.every((pl) => pl.ready)) startBattle(state);
     return { ok: true };
   }
 
   function pickDraftSkill(state, playerIdx, skillId) {
     if (!state.settings.draftBattleMode) return { ok: false, error: "ドラフト戦闘モードではありません。" };
     if (state.phase !== "setup") return { ok: false, error: "セットアップ中ではありません。" };
-    if (state.draftPicker !== playerIdx) return { ok: false, error: "相手の選択ターンです。" };
+    if (state.draftPicker !== playerIdx) return { ok: false, error: "他のプレイヤーの選択ターンです。" };
     const p = state.players[playerIdx];
     if (p.draftSkillIds.length >= 5) return { ok: false, error: "すでに5枚選択済みです。" };
     const entry = (state.draftPool || []).find((e) => e.skillId === skillId && e.pickedBy === null);
@@ -323,14 +359,16 @@ window.MYOCT_ENGINE = (function () {
     entry.pickedBy = playerIdx;
     p.draftSkillIds.push(skillId);
 
-    const other = state.players[1 - playerIdx];
-    if (other.draftSkillIds.length < 5) {
-      state.draftPicker = 1 - playerIdx;
-    } else if (p.draftSkillIds.length < 5) {
-      state.draftPicker = playerIdx;
-    } else {
-      state.draftPicker = -1; // All 10 picks complete!
+    const n = state.players.length;
+    let nextPicker = -1;
+    for (let step = 1; step <= n; step++) {
+      const cand = (playerIdx + step) % n;
+      if (state.players[cand].draftSkillIds.length < 5) {
+        nextPicker = cand;
+        break;
+      }
     }
+    state.draftPicker = nextPicker;
     return { ok: true };
   }
 
@@ -436,7 +474,7 @@ window.MYOCT_ENGINE = (function () {
   }
 
   function startBattle(state) {
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < state.players.length; i++) {
       const p = state.players[i];
       const job = DATA.getJob(p.jobId);
       p.hp = job.hp;
@@ -450,21 +488,25 @@ window.MYOCT_ENGINE = (function () {
       p.mana = state.settings.verifyMode ? 99 : job.mana;
       p.shield = 0;
       p.turn = 0;
+      p.eliminated = false;
+      p.lastTargetIdx = (i + 1) % state.players.length;
       p.jobRevealed = true;
       p.initialSlots = job.initialSkills.map((id) => createSkillSlot(id, true));
       p.drawnSlots = p.draftSkillIds.map((id) => createSkillSlot(id, false));
     }
 
-    const s0 = state.players[0].spd;
-    const s1 = state.players[1].spd;
-    if (s0 > s1) state.activePlayer = 0;
-    else if (s1 > s0) state.activePlayer = 1;
-    else state.activePlayer = randInt(0, 1);
+    const withTie = state.players.map((p) => ({ idx: p.index, spd: p.spd, r: Math.random() }));
+    withTie.sort((a, b) => (b.spd !== a.spd ? b.spd - a.spd : a.r - b.r));
+    state.turnOrder = withTie.map((x) => x.idx);
+    state.activePlayer = state.turnOrder[0];
 
     state.phase = "battle";
+    const orderStr = state.turnOrder.map((idx) => `【${state.players[idx].name}】`).join(" → ");
     addLog(state, {
       type: "system",
-      text: `⚔️ 混沌決闘 開始！ 先攻は【${state.players[state.activePlayer].name}】です。`
+      text: state.players.length === 3
+        ? `⚔️ 3人混沌決闘 開始！ 行動順: ${orderStr}`
+        : `⚔️ 混沌決闘 開始！ 先攻は【${state.players[state.activePlayer].name}】です。`
     });
     beginTurnSetup(state, state.activePlayer);
   }
@@ -485,7 +527,7 @@ window.MYOCT_ENGINE = (function () {
 
   function beginTurnSetup(state, actorIdx) {
     const actor = state.players[actorIdx];
-    const opp = state.players[1 - actorIdx];
+    const opp = getTargetOpponent(state, actorIdx);
     const startNotes = [];
 
     // Shield halves at the start of own turn (so newly gained shield lasts through opponent's turn!)
@@ -544,12 +586,10 @@ window.MYOCT_ENGINE = (function () {
     if (hasEntropyActive(state)) {
       const d10 = randInt(1, 10);
       const mult = d10 / 10;
-      state.players[0].entropyMult = mult;
-      state.players[1].entropyMult = mult;
+      for (const pl of state.players) pl.entropyMult = mult;
       startNotes.push(`🌀 エントロピー増大の法則：全ステータス ×${mult}`);
     } else {
-      state.players[0].entropyMult = 1;
-      state.players[1].entropyMult = 1;
+      for (const pl of state.players) pl.entropyMult = 1;
     }
 
     // 010 龍臨 upkeep (before own roll starts: consume 3 mana per stack)
@@ -1099,9 +1139,9 @@ window.MYOCT_ENGINE = (function () {
     return base > 0 ? base + player.overheatBonus : 0;
   }
 
-  function canUseSlot(state, playerIdx, slot) {
+  function canUseSlot(state, playerIdx, slot, targetIdx = null) {
     const p = state.players[playerIdx];
-    const opp = state.players[1 - playerIdx];
+    const opp = getTargetOpponent(state, playerIdx, targetIdx);
     const def = DATA.getSkill(slot.skillId);
     if (!def) return { ok: false, reason: "不明なスキル" };
     if (def.id === "050" || def.id === "059" || def.id === "064" || def.id === "084" || def.id === "092") {
@@ -1146,9 +1186,9 @@ window.MYOCT_ENGINE = (function () {
 
   // --- Skill Execution (All 64 + 10 Initial) ---
 
-  function executeSkillEffect(state, actorIdx, skillDef, slot, extraTarget, notes, isCopied = false) {
+  function executeSkillEffect(state, actorIdx, skillDef, slot, extraTarget, notes, isCopied = false, targetIdx = null) {
     const actor = state.players[actorIdx];
-    const opp = state.players[1 - actorIdx];
+    const opp = getTargetOpponent(state, actorIdx, targetIdx);
     const aStats = getEffectiveStats(actor);
     const oh = actor.overheatBonus; // 047 オーバーヒート bonus
     const archerBonus = actor.activeArcherCharge ? 4 : 0;
@@ -2181,7 +2221,9 @@ window.MYOCT_ENGINE = (function () {
     if (state.activePlayer !== playerIdx) return { ok: false, error: "あなたのターンではありません。" };
 
     const actor = state.players[playerIdx];
-    const opp = state.players[1 - playerIdx];
+    const opp = getTargetOpponent(state, playerIdx, action.targetIdx);
+    if (opp && opp.index !== playerIdx) actor.lastTargetIdx = opp.index;
+    const targetTag = state.players.length === 3 && opp ? ` [→ ${opp.name}]` : "";
     const job = DATA.getJob(actor.normalAttackJobId || actor.jobId);
     const rpText = (action.rpText || "").trim();
     const notes = [];
@@ -2206,7 +2248,7 @@ window.MYOCT_ENGINE = (function () {
 
       // 026 コズミックインカージョン強化通常攻撃
       if (opp.flying && opp.jobId !== "verify_dummy") {
-        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.phantomTwinActive ? "双剣" : job.weapon}）${targetTag}`;
         notes.push(`🦅 ${opp.name}は［飛翔］中のため通常攻撃が当たらない！`);
       } else if (actor.cosmicReady) {
         actionTitle = "026 コズミックインカージョン（強化通常攻撃）";
@@ -2224,7 +2266,7 @@ window.MYOCT_ENGINE = (function () {
           }
         }
       } else {
-        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.phantomTwinActive ? "双剣" : job.weapon}）`;
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.phantomTwinActive ? "双剣" : job.weapon}）${targetTag}`;
         if (!tryTriggerVoid(state, opp, notes, actionTitle)) {
           const hits = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
           const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.phantomTwinActive) ? true : !job.isRanged;
@@ -2279,7 +2321,7 @@ window.MYOCT_ENGINE = (function () {
       actor.dragonSlayerStrikeReady = false;
       actor.attackedThisRoll = true;
       actor.attackCountSinceJudge += 1;
-      actionTitle = "龍殺し（096 ドラゴンスレイヤー）";
+      actionTitle = `龍殺し（096 ドラゴンスレイヤー）${targetTag}`;
       if (!tryTriggerVoid(state, opp, notes, "龍殺し")) {
         const guaranteed = actor.hp < 6;
         if (guaranteed) notes.push(`🐉 体力6未満のため［龍殺し］は必ず命中！`);
@@ -2307,11 +2349,12 @@ window.MYOCT_ENGINE = (function () {
       const slot = allSlots.find((s) => s.skillId === action.skillId && !s.exiled);
       if (!slot) return { ok: false, error: "指定されたスキルが見つかりません。" };
 
-      const check = canUseSlot(state, playerIdx, slot);
+      const check = canUseSlot(state, playerIdx, slot, opp.index);
       if (!check.ok) return { ok: false, error: check.reason };
 
       const skillDef = DATA.getSkill(slot.skillId);
-      actionTitle = `${skillDef.no !== "初期" ? skillDef.no + " " : ""}${skillDef.name}`;
+      const isTargetedSkill = skillDef.category === "attack" || skillDef.category === "obstruction";
+      actionTitle = `${skillDef.no !== "初期" ? skillDef.no + " " : ""}${skillDef.name}${isTargetedSkill ? targetTag : ""}`;
 
       // 021 魔刻変換: delay mana-costing skills
       const rawCost = getRawSkillCost(actor, skillDef);
@@ -2390,7 +2433,7 @@ window.MYOCT_ENGINE = (function () {
           if (affectsOpp && tryTriggerVoid(state, opp, notes, skillDef.name)) {
             // Negated by opponent's 092 虚無
           } else {
-            executeSkillEffect(state, playerIdx, skillDef, slot, action.extraTarget, notes, false);
+            executeSkillEffect(state, playerIdx, skillDef, slot, action.extraTarget, notes, false, opp.index);
             // 010 龍臨 follow-up
             if (skillDef.id !== "010") triggerDragonFollowup(state, actor, opp, notes);
           }
@@ -2468,7 +2511,7 @@ window.MYOCT_ENGINE = (function () {
 
   function finishOwnRoll(state, playerIdx) {
     const actor = state.players[playerIdx];
-    const opp = state.players[1 - playerIdx];
+    const opp = getTargetOpponent(state, playerIdx);
     const endNotes = [];
 
     actor.turn += 1;
@@ -2608,14 +2651,17 @@ window.MYOCT_ENGINE = (function () {
       for (const t of actor.deathSentenceTimers) {
         t.turns -= 1;
         if (t.turns <= 0) {
-          const c0 = state.players[0].damageDealtCount;
-          const c1 = state.players[1].damageDealtCount;
-          if (c0 > c1) {
-            endNotes.push(`⚖️ ［死刑宣告］執行！${state.players[0].name}が${c0 * 4}の確定ダメージ！`);
-            applyDamage(state, state.players[1], c0 * 4, { isSkillDamage: true, attacker: state.players[0] }, endNotes);
-          } else if (c1 > c0) {
-            endNotes.push(`⚖️ ［死刑宣告］執行！${state.players[1].name}が${c1 * 4}の確定ダメージ！`);
-            applyDamage(state, state.players[0], c1 * 4, { isSkillDamage: true, attacker: state.players[1] }, endNotes);
+          const alive = state.players.filter((pl) => pl.hp > 0);
+          const maxCnt = Math.max(...alive.map((pl) => pl.damageDealtCount));
+          const leaders = alive.filter((pl) => pl.damageDealtCount === maxCnt);
+          if (leaders.length === 1 && maxCnt > 0) {
+            const leader = leaders[0];
+            for (const targetPl of alive) {
+              if (targetPl.index !== leader.index) {
+                endNotes.push(`⚖️ ［死刑宣告］執行！${leader.name}が${targetPl.name}へ${maxCnt * 4}の確定ダメージ！`);
+                applyDamage(state, targetPl, maxCnt * 4, { isSkillDamage: true, attacker: leader }, endNotes);
+              }
+            }
           } else {
             endNotes.push(`⚖️ ［死刑宣告］与ダメ回数が同数のため不発！`);
           }
@@ -2630,14 +2676,12 @@ window.MYOCT_ENGINE = (function () {
     if (actor.courtTurns > 0) {
       actor.courtTurns -= 1;
       if (actor.courtTurns === 0) {
-        const a0 = state.players[0].attackCountSinceJudge;
-        const a1 = state.players[1].attackCountSinceJudge;
-        if (a0 > a1) {
-          state.players[0].courtPenaltyMult *= 0.75;
-          endNotes.push(`⚖️ ［裁判］有罪！${state.players[0].name}の全ステータス×0.75！`);
-        } else if (a1 > a0) {
-          state.players[1].courtPenaltyMult *= 0.75;
-          endNotes.push(`⚖️ ［裁判］有罪！${state.players[1].name}の全ステータス×0.75！`);
+        const alive = state.players.filter((pl) => pl.hp > 0);
+        const maxAtk = Math.max(...alive.map((pl) => pl.attackCountSinceJudge));
+        const guilty = alive.filter((pl) => pl.attackCountSinceJudge === maxAtk);
+        if (guilty.length === 1 && maxAtk > 0) {
+          guilty[0].courtPenaltyMult *= 0.75;
+          endNotes.push(`⚖️ ［裁判］有罪！${guilty[0].name}の全ステータス×0.75！`);
         } else {
           endNotes.push(`⚖️ ［裁判］同数のため無罪！`);
         }
@@ -2842,7 +2886,7 @@ window.MYOCT_ENGINE = (function () {
         addLog(state, { type: "system", text: `⏳ ［崩壊-Ω］${actor.name}は即座に追加ターンを得た！` });
         beginTurnSetup(state, playerIdx);
       } else {
-        state.activePlayer = 1 - playerIdx;
+        state.activePlayer = getNextLivingPlayerIdx(state, playerIdx);
         beginTurnSetup(state, state.activePlayer);
       }
     }
@@ -2850,36 +2894,42 @@ window.MYOCT_ENGINE = (function () {
 
   function checkVictory(state, notes) {
     if (state.phase === "finished") return;
-    const p0Dead = state.players[0].hp <= 0;
-    const p1Dead = state.players[1].hp <= 0;
-    if (p0Dead && p1Dead) {
+    const alive = state.players.filter((p) => p.hp > 0);
+    if (state.players.length >= 3 && alive.length >= 2) {
+      for (const p of state.players) {
+        if (p.hp <= 0 && !p.eliminated) {
+          p.eliminated = true;
+          notes.push(`💀 【${p.name}】が脱落した！（残り${alive.length}人）`);
+        }
+      }
+      return;
+    }
+    if (alive.length === 0) {
       state.phase = "finished";
       state.winner = "draw";
       notes.push(`🏆 相打ち！引き分け！`);
-    } else if (p1Dead) {
+    } else if (alive.length === 1) {
       state.phase = "finished";
-      state.winner = 0;
-      notes.push(`🏆 【${state.players[0].name}】の勝利！！`);
-    } else if (p0Dead) {
-      state.phase = "finished";
-      state.winner = 1;
-      notes.push(`🏆 【${state.players[1].name}】の勝利！！`);
+      state.winner = alive[0].index;
+      notes.push(`🏆 【${alive[0].name}】の勝利！！`);
     }
   }
 
   function getSanitizedState(state, viewerIdx) {
     const clone = JSON.parse(JSON.stringify(state));
     if (!clone.settings.hideSecretInfo || clone.phase === "finished") return clone;
-    const opp = clone.players[1 - viewerIdx];
-    if (clone.phase === "setup") {
-      opp.jobId = null;
-      if (!clone.settings.draftBattleMode) {
-        opp.draftSkillIds = opp.draftSkillIds.map(() => "HIDDEN");
+    for (const opp of clone.players) {
+      if (opp.index === viewerIdx) continue;
+      if (clone.phase === "setup") {
+        opp.jobId = null;
+        if (!clone.settings.draftBattleMode) {
+          opp.draftSkillIds = opp.draftSkillIds.map(() => "HIDDEN");
+        }
+      } else {
+        if (!opp.jobRevealed) opp.jobId = "HIDDEN";
+        opp.initialSlots = opp.initialSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false });
+        opp.drawnSlots = opp.drawnSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false });
       }
-    } else {
-      if (!opp.jobRevealed) opp.jobId = "HIDDEN";
-      opp.initialSlots = opp.initialSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false });
-      opp.drawnSlots = opp.drawnSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false });
     }
     clone.logs = clone.logs.filter((l) => l.privateTo === undefined || l.privateTo === viewerIdx);
     return clone;
@@ -2922,6 +2972,7 @@ window.MYOCT_ENGINE = (function () {
     removeBattleSkill,
     changeBattleJob,
     performAction,
+    getTargetOpponent,
     getEffectiveStats,
     calcFinalAccuracy,
     canUseSlot,
