@@ -722,14 +722,15 @@ window.MYOCT_ENGINE = (function () {
       notes.push(`🩸 出血により ${player.name} の回復が無効化された！`);
       return 0;
     }
+    const finalAmount = amount + (player.jobId === "priest" ? 1 : 0);
     let healed = 0;
     if (allowOverflowMax > 0) {
-      const targetHp = Math.min(allowOverflowMax, player.hp + amount);
+      const targetHp = Math.min(allowOverflowMax, player.hp + finalAmount);
       healed = targetHp - player.hp;
       player.hp = targetHp;
       if (player.hp > player.maxHp) player.maxHp = player.hp;
     } else {
-      const targetHp = Math.min(player.maxHp, player.hp + amount);
+      const targetHp = Math.min(player.maxHp, player.hp + finalAmount);
       healed = targetHp - player.hp;
       player.hp = targetHp;
     }

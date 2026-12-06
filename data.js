@@ -223,7 +223,7 @@ window.MYOCT_DATA = (function () {
       name: "神官",
       weapon: "祈り",
       icon: "🙏",
-      hp: 35,
+      hp: 32,
       atk: 2,
       def: 0,
       spd: 100,
@@ -233,7 +233,7 @@ window.MYOCT_DATA = (function () {
       isRanged: false,
       ignoreDef: 0,
       passiveName: "祈り",
-      passiveDesc: "毎ターン、さらにマナ+1。初期スキルが強力！",
+      passiveDesc: "受ける回復と毎ターンのマナを+1する。初期スキルが強力！",
       initialSkills: ["init_sacred_prayer", "init_sacred_mace"]
     },
     {
