@@ -184,7 +184,8 @@ window.MYOCT_ENGINE = (function () {
   }
 
   function createGameState(settings = {}) {
-    const playerCount = Number(settings.playerCount) === 3 ? 3 : 2;
+    const isLawless = !!settings.lawlessMode;
+    const playerCount = isLawless ? 3 : (Number(settings.playerCount) === 3 ? 3 : 2);
     const isDraftBattle = !!settings.draftBattleMode;
     const draftPool = isDraftBattle
       ? drawRandomSkills(playerCount === 3 ? 30 : 20, ["064"]).map((skillId) => ({ skillId, pickedBy: null }))
@@ -203,6 +204,7 @@ window.MYOCT_ENGINE = (function () {
         verifyMode: !!settings.verifyMode,
         freeDeckMode: !!settings.freeDeckMode,
         draftBattleMode: isDraftBattle,
+        lawlessMode: isLawless,
         playerCount
       },
       draftPool,
@@ -264,7 +266,7 @@ window.MYOCT_ENGINE = (function () {
       return { ok: false, error: "この役職は検証モード専用です。" };
     }
     p.jobId = job.id;
-    if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode && !state.settings.draftBattleMode) {
+    if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode && !state.settings.draftBattleMode && !state.settings.lawlessMode) {
       rollInitialDraft(state, playerIdx);
     }
     return { ok: true };
@@ -338,7 +340,7 @@ window.MYOCT_ENGINE = (function () {
       if (state.settings.draftBattleMode && p.draftSkillIds.length < 5) {
         return { ok: false, error: `ドラフトで5枚のスキルを選択してから準備完了してください（現在${p.draftSkillIds.length}/5枚）` };
       }
-      if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode && !state.settings.verifyMode && !state.settings.draftBattleMode) {
+      if (p.draftSkillIds.length === 0 && !state.settings.freeDeckMode && !state.settings.verifyMode && !state.settings.draftBattleMode && !state.settings.lawlessMode) {
         rollInitialDraft(state, playerIdx);
       }
     }
@@ -375,20 +377,21 @@ window.MYOCT_ENGINE = (function () {
   // --- Verification Mode Helpers (strictly gated by state.settings.verifyMode) ---
 
   function setDraftSkills(state, playerIdx, skillIds) {
-    if (!state.settings.verifyMode && !state.settings.freeDeckMode) {
-      return { ok: false, error: "自由編成モードまたは検証モードでのみ使用できます。" };
+    if (!state.settings.verifyMode && !state.settings.freeDeckMode && !state.settings.lawlessMode) {
+      return { ok: false, error: "自由編成・無法・検証モードでのみ使用できます。" };
     }
     if (state.phase !== "setup") return { ok: false, error: "セットアップ中ではありません。" };
     const p = state.players[playerIdx];
     if (p.ready) return { ok: false, error: "準備完了を解除してから編成してください。" };
     if (!Array.isArray(skillIds)) return { ok: false, error: "無効なスキル配列です。" };
-    if (state.settings.freeDeckMode && !state.settings.verifyMode) {
+    if ((state.settings.freeDeckMode || state.settings.lawlessMode) && !state.settings.verifyMode) {
+      const cap = state.settings.lawlessMode ? 10 : 5;
       const poolIds = new Set(DATA.getPoolSkills().map((s) => s.id));
       const uniqueValid = [];
       for (const id of skillIds) {
         if (poolIds.has(id) && id !== "064" && !uniqueValid.includes(id)) {
           uniqueValid.push(id);
-          if (uniqueValid.length >= 5) break;
+          if (uniqueValid.length >= cap) break;
         }
       }
       p.draftSkillIds = uniqueValid;
@@ -485,7 +488,7 @@ window.MYOCT_ENGINE = (function () {
       p.def = job.def;
       p.spd = job.spd;
       p.acc = job.acc;
-      p.mana = state.settings.verifyMode ? 99 : job.mana;
+      p.mana = state.settings.verifyMode ? 99 : state.settings.lawlessMode ? Math.max(4, job.mana) : job.mana;
       p.shield = 0;
       p.turn = 0;
       p.eliminated = false;
@@ -496,7 +499,11 @@ window.MYOCT_ENGINE = (function () {
     }
 
     const withTie = state.players.map((p) => ({ idx: p.index, spd: p.spd, r: Math.random() }));
-    withTie.sort((a, b) => (b.spd !== a.spd ? b.spd - a.spd : a.r - b.r));
+    if (state.settings.lawlessMode) {
+      withTie.sort((a, b) => a.r - b.r);
+    } else {
+      withTie.sort((a, b) => (b.spd !== a.spd ? b.spd - a.spd : a.r - b.r));
+    }
     state.turnOrder = withTie.map((x) => x.idx);
     state.activePlayer = state.turnOrder[0];
 
@@ -504,9 +511,11 @@ window.MYOCT_ENGINE = (function () {
     const orderStr = state.turnOrder.map((idx) => `【${state.players[idx].name}】`).join(" → ");
     addLog(state, {
       type: "system",
-      text: state.players.length === 3
-        ? `⚔️ 3人混沌決闘 開始！ 行動順: ${orderStr}`
-        : `⚔️ 混沌決闘 開始！ 先攻は【${state.players[state.activePlayer].name}】です。`
+      text: state.settings.lawlessMode
+        ? `🔥 無法モード（3人対戦）開始！ ランダム行動順: ${orderStr}`
+        : state.players.length === 3
+          ? `⚔️ 3人混沌決闘 開始！ 行動順: ${orderStr}`
+          : `⚔️ 混沌決闘 開始！ 先攻は【${state.players[state.activePlayer].name}】です。`
     });
     beginTurnSetup(state, state.activePlayer);
   }

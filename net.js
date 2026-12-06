@@ -25,15 +25,20 @@ window.MYOCT_NET = (function () {
     if (m === true || m === "verify") return "verify";
     if (m === "free") return "free";
     if (m === "draft") return "draft";
+    if (m === "lawless") return "lawless";
     return "normal";
   }
 
-  function normalizePlayerCount(n) {
+  function normalizePlayerCount(n, gm = "normal") {
+    if (gm === "lawless") return 3;
     return Number(n) === 3 ? 3 : 2;
   }
 
   function getModeInfo(gm, playerCount = 2) {
-    const p3 = normalizePlayerCount(playerCount) === 3;
+    if (gm === "lawless") {
+      return { prefix: "myoct3-lawless-", label: "LAWLESS", title: "🔥 無法モード【3人戦】" };
+    }
+    const p3 = normalizePlayerCount(playerCount, gm) === 3;
     const p3Suffix = p3 ? "3" : "";
     const p3Label = p3 ? "【3人戦】" : "";
     if (gm === "verify") {
@@ -50,7 +55,7 @@ window.MYOCT_NET = (function () {
 
   function checkCodeModeMismatch(rawUpper, gm, playerCount) {
     const expected = getModeInfo(gm, playerCount).label;
-    const m = rawUpper.match(/^(MYOCT3|FREE3|DRAFT3|TEST3|MYOCT|FREE|DRAFT|TEST)-/);
+    const m = rawUpper.match(/^(LAWLESS|MYOCT3|FREE3|DRAFT3|TEST3|MYOCT|FREE|DRAFT|TEST)-/);
     if (m && m[1] !== expected) {
       return `モード/人数不一致：このコードは「${m[1]}-」専用です。同じ人数（2人/3人）とモードを選択してから接続してください。`;
     }
@@ -83,7 +88,7 @@ window.MYOCT_NET = (function () {
     return (input || "")
       .trim()
       .toUpperCase()
-      .replace(/^(MYOCT3|FREE3|DRAFT3|TEST3|MYOCT|FREE|DRAFT|TEST)-?/i, "")
+      .replace(/^(LAWLESS|MYOCT3|FREE3|DRAFT3|TEST3|MYOCT|FREE|DRAFT|TEST)-?/i, "")
       .replace(/[^A-Z0-9]/g, "");
   }
 
@@ -114,7 +119,7 @@ window.MYOCT_NET = (function () {
     cleanup();
     mode = "local";
     currentGameMode = normalizeGameMode(gameMode);
-    currentPlayerCount = normalizePlayerCount(playerCount);
+    currentPlayerCount = normalizePlayerCount(playerCount, currentGameMode);
     const info = getModeInfo(currentGameMode, currentPlayerCount);
     callbacks.onStatus(
       `${info.title}（ローカル${currentPlayerCount}人対戦）`,
@@ -127,7 +132,8 @@ window.MYOCT_NET = (function () {
       gameMode: currentGameMode,
       verifyMode: currentGameMode === "verify",
       freeDeckMode: currentGameMode === "free",
-      draftBattleMode: currentGameMode === "draft"
+      draftBattleMode: currentGameMode === "draft",
+      lawlessMode: currentGameMode === "lawless"
     });
   }
 
@@ -141,7 +147,7 @@ window.MYOCT_NET = (function () {
     }
     mode = "host";
     currentGameMode = normalizeGameMode(gameMode);
-    currentPlayerCount = normalizePlayerCount(playerCount);
+    currentPlayerCount = normalizePlayerCount(playerCount, currentGameMode);
     roomCode = genRoomCode();
     const info = getModeInfo(currentGameMode, currentPlayerCount);
     const peerId = info.prefix + roomCode;
@@ -217,7 +223,8 @@ window.MYOCT_NET = (function () {
           gameMode: currentGameMode,
           verifyMode: currentGameMode === "verify",
           freeDeckMode: currentGameMode === "free",
-          draftBattleMode: currentGameMode === "draft"
+          draftBattleMode: currentGameMode === "draft",
+          lawlessMode: currentGameMode === "lawless"
         });
       }
 
@@ -252,7 +259,7 @@ window.MYOCT_NET = (function () {
       return;
     }
     const gm = normalizeGameMode(gameMode);
-    const pc = normalizePlayerCount(playerCount);
+    const pc = normalizePlayerCount(playerCount, gm);
     const rawUpper = (inputCode || "").trim().toUpperCase();
     const mismatch = checkCodeModeMismatch(rawUpper, gm, pc);
     if (mismatch) {
@@ -299,7 +306,8 @@ window.MYOCT_NET = (function () {
             gameMode: currentGameMode,
             verifyMode: currentGameMode === "verify",
             freeDeckMode: currentGameMode === "free",
-            draftBattleMode: currentGameMode === "draft"
+            draftBattleMode: currentGameMode === "draft",
+            lawlessMode: currentGameMode === "lawless"
           });
           return;
         }
@@ -329,7 +337,7 @@ window.MYOCT_NET = (function () {
       return;
     }
     const gm = normalizeGameMode(gameMode);
-    const pc = normalizePlayerCount(playerCount);
+    const pc = normalizePlayerCount(playerCount, gm);
     const rawUpper = (inputCode || "").trim().toUpperCase();
     const mismatch = checkCodeModeMismatch(rawUpper, gm, pc);
     if (mismatch) {
@@ -369,7 +377,8 @@ window.MYOCT_NET = (function () {
           gameMode: currentGameMode,
           verifyMode: currentGameMode === "verify",
           freeDeckMode: currentGameMode === "free",
-          draftBattleMode: currentGameMode === "draft"
+          draftBattleMode: currentGameMode === "draft",
+          lawlessMode: currentGameMode === "lawless"
         });
       });
       conn.on("data", (data) => {

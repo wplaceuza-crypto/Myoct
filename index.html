@@ -70,6 +70,7 @@
               <button id="btn-mode-normal" class="btn btn-sm btn-primary">⚔️ 通常モード (MYOCT-)</button>
               <button id="btn-mode-free" class="btn btn-sm btn-secondary">🃏 自由編成モード (FREE-)</button>
               <button id="btn-mode-draft" class="btn btn-sm btn-secondary">🎯 ドラフト戦闘 (DRAFT-)</button>
+              <button id="btn-mode-lawless" class="btn btn-sm btn-secondary">🔥 無法モード (LAWLESS-)</button>
               <button id="btn-mode-verify" class="btn btn-sm btn-secondary">🧪 検証モード (TEST-)</button>
             </div>
             <div id="players-3-note" class="verify-note hidden">
@@ -80,6 +81,9 @@
             </div>
             <div id="draft-mode-note" class="verify-note hidden">
               🎯 <strong>ドラフト戦闘モード有効:</strong> <span id="draft-mode-pool-text">ランダム20枚</span>のスキルプールから順番に<strong>5枚ずつ</strong>選び合って通常ルールで対戦
+            </div>
+            <div id="lawless-mode-note" class="verify-note hidden">
+              🔥 <strong>無法モード有効（3人対戦強制）:</strong> 初期スキル以外を<strong>最大10枠</strong>自由編成 ／ <strong>初期マナ4</strong> ／ <strong>行動順は完全ランダム</strong>（<code>LAWLESS-</code>コード専用）
             </div>
             <div id="verify-mode-note" class="verify-note hidden">
               🧪 <strong>検証モード有効:</strong> マナ無制限 ／ スキル自由編成 ／ 戦闘中の残りCT変更が可能
@@ -476,9 +480,9 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261206e"></script>
-  <script src="engine.js?v=20261206e"></script>
-  <script src="net.js?v=20261206e"></script>
-  <script src="app.js?v=20261206e"></script>
+  <script src="data.js?v=20261206f"></script>
+  <script src="engine.js?v=20261206f"></script>
+  <script src="net.js?v=20261206f"></script>
+  <script src="app.js?v=20261206f"></script>
 </body>
 </html>

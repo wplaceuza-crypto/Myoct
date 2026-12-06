@@ -193,21 +193,22 @@
       else if (statusType === "waiting" || statusType === "connecting") setConnBadge("接続待機中", "badge-warn");
       else if (statusType === "error") setConnBadge("エラー/切断", "badge-err");
     },
-    onConnected({ mode, playerIdx, playerCount, gameMode, verifyMode, freeDeckMode, draftBattleMode }) {
+    onConnected({ mode, playerIdx, playerCount, gameMode, verifyMode, freeDeckMode, draftBattleMode, lawlessMode }) {
       sessionMode = mode;
       myPlayerIdx = playerIdx;
       selectedMulligan.clear();
       selectedTargets = {};
-      const pc = Number(playerCount) === 3 ? 3 : 2;
-      const myName = ($("input-player-name").value || "").trim() || `プレイヤー${playerIdx + 1}`;
       const isVerify = !!verifyMode || gameMode === "verify";
       const isFree = !!freeDeckMode || gameMode === "free";
       const isDraft = !!draftBattleMode || gameMode === "draft";
+      const isLawless = !!lawlessMode || gameMode === "lawless";
+      const pc = isLawless ? 3 : (Number(playerCount) === 3 ? 3 : 2);
+      const myName = ($("input-player-name").value || "").trim() || `プレイヤー${playerIdx + 1}`;
 
       if (mode === "local") {
         const pLabel = pc === 3 ? "3人" : "2人";
         setConnBadge(
-          isVerify ? `🧪 検証(${pLabel})` : isFree ? `🃏 自由編成(${pLabel})` : isDraft ? `🎯 ドラフト(${pLabel})` : `ローカル${pLabel}対戦`,
+          isVerify ? `🧪 検証(${pLabel})` : isLawless ? "🔥 無法(3人)" : isFree ? `🃏 自由編成(${pLabel})` : isDraft ? `🎯 ドラフト(${pLabel})` : `ローカル${pLabel}対戦`,
           "badge-ok"
         );
         hostAuthState = ENG.createGameState({
@@ -215,6 +216,7 @@
           verifyMode: isVerify,
           freeDeckMode: isFree,
           draftBattleMode: isDraft,
+          lawlessMode: isLawless,
           playerCount: pc,
           p0Name: myName,
           p1Name: "プレイヤー2",
@@ -228,6 +230,7 @@
           verifyMode: isVerify,
           freeDeckMode: isFree,
           draftBattleMode: isDraft,
+          lawlessMode: isLawless,
           playerCount: pc,
           p0Name: myName,
           p1Name: "ゲスト1",
@@ -242,7 +245,8 @@
           playerCount: pc,
           verifyMode: isVerify,
           freeDeckMode: isFree,
-          draftBattleMode: isDraft
+          draftBattleMode: isDraft,
+          lawlessMode: isLawless
         });
       } else if (mode === "spectator") {
         setConnBadge("👁 観戦中（秘匿）", "badge-info");
@@ -274,6 +278,7 @@
             !!msg.verifyMode !== !!hostAuthState.settings.verifyMode ||
             !!msg.freeDeckMode !== !!hostAuthState.settings.freeDeckMode ||
             !!msg.draftBattleMode !== !!hostAuthState.settings.draftBattleMode ||
+            !!msg.lawlessMode !== !!hostAuthState.settings.lawlessMode ||
             (Number(msg.playerCount) || 2) !== (hostAuthState.settings.playerCount || 2)
           ) {
             NET.sendTo(guestSeat, {
@@ -341,10 +346,14 @@
     const isVerify = !!(viewState && viewState.settings && viewState.settings.verifyMode);
     const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode);
     const isDraft = !!(viewState && viewState.settings && viewState.settings.draftBattleMode);
+    const isLawless = !!(viewState && viewState.settings && viewState.settings.lawlessMode);
     const badge = $("verify-badge");
     const p3Tag = is3P ? "・3人戦" : "";
     if (isVerify) {
       badge.textContent = `🧪 検証モード${p3Tag}`;
+      badge.classList.remove("hidden");
+    } else if (isLawless) {
+      badge.textContent = "🔥 無法モード・3人戦";
       badge.classList.remove("hidden");
     } else if (isFree) {
       badge.textContent = `🃏 自由編成${p3Tag}`;
@@ -452,8 +461,9 @@
     // Drafted Skills
     const isFree = !!(viewState.settings && viewState.settings.freeDeckMode);
     const isDraftBattle = !!(viewState.settings && viewState.settings.draftBattleMode);
-    const isCustomDraft = isVerify || isFree;
-    const maxDraft = isVerify ? 10 : 5;
+    const isLawless = !!(viewState.settings && viewState.settings.lawlessMode);
+    const isCustomDraft = isVerify || isFree || isLawless;
+    const maxDraft = (isVerify || isLawless) ? 10 : 5;
     $("normal-draft-header").classList.toggle("hidden", isCustomDraft || isDraftBattle);
     $("normal-draft-hint").classList.toggle("hidden", isCustomDraft || isDraftBattle);
     $("verify-draft-header").classList.toggle("hidden", !isCustomDraft);
@@ -463,7 +473,10 @@
     if (isCustomDraft) {
       $("custom-draft-title").textContent = isVerify
         ? `2. 🧪 スキル自由編成（${p.draftSkillIds.length}/10枚）`
-        : `2. 🃏 スキル自由編成（${p.draftSkillIds.length}/5枚・初期スキル以外）`;
+        : isLawless
+          ? `2. 🔥 無法モード編成（${p.draftSkillIds.length}/10枚・初期スキル以外）`
+          : `2. 🃏 スキル自由編成（${p.draftSkillIds.length}/5枚・初期スキル以外）`;
+      $("btn-verify-random5").textContent = isLawless ? "🎲 ランダム10枚" : "🎲 ランダム5枚";
     }
 
     if (isDraftBattle) {
@@ -602,11 +615,13 @@
 
   function renderVerifyPicker(pIdx, p) {
     const isVerify = !!(viewState && viewState.settings && viewState.settings.verifyMode);
+    const isLawless = !!(viewState && viewState.settings && viewState.settings.lawlessMode) && !isVerify;
     const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode) && !isVerify;
-    const maxDraft = isVerify ? 10 : 5;
+    const isUniquePool = isFree || isLawless;
+    const maxDraft = (isVerify || isLawless) ? 10 : 5;
     const q = ($("verify-picker-search").value || "").trim().toLowerCase();
     const pool = DATA.getPoolSkills().filter((s) => {
-      if (isFree && s.id === "064") return false;
+      if (isUniquePool && s.id === "064") return false;
       if (!q) return true;
       return `${s.no} ${s.name} ${s.desc} ${(s.tags || []).join(" ")}`.toLowerCase().includes(q);
     });
@@ -616,13 +631,13 @@
       const row = document.createElement("div");
       row.className = "picker-row";
       const already = p.draftSkillIds.includes(s.id);
-      const disabled = p.ready || p.draftSkillIds.length >= maxDraft || (isFree && already);
+      const disabled = p.ready || p.draftSkillIds.length >= maxDraft || (isUniquePool && already);
       row.innerHTML = `
         <div class="picker-info">
           <div class="picker-name">${escapeHtml(s.no)} ${escapeHtml(s.name)}</div>
           <div class="picker-desc">${escapeHtml(s.desc)}</div>
         </div>
-        <button type="button" class="btn btn-sm ${already ? "btn-ghost" : "btn-primary"}" ${disabled ? "disabled" : ""}>${isFree && already ? "選択済" : "+ 追加"}</button>
+        <button type="button" class="btn btn-sm ${already ? "btn-ghost" : "btn-primary"}" ${disabled ? "disabled" : ""}>${isUniquePool && already ? "選択済" : "+ 追加"}</button>
       `;
       row.querySelector("button").addEventListener("click", () => {
         if (disabled) return;
@@ -1342,34 +1357,40 @@
 
   function wireEvents() {
     const updateLobbyModeUi = () => {
+      const isLawless = lobbyMode === "lawless";
+      if (isLawless) lobbyPlayerCount = 3;
       const p3 = lobbyPlayerCount === 3;
       const sfx = p3 ? "3" : "";
       $("btn-players-2").className = `btn btn-sm ${!p3 ? "btn-primary" : "btn-secondary"}`;
+      $("btn-players-2").disabled = isLawless;
       $("btn-players-3").className = `btn btn-sm ${p3 ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-normal").className = `btn btn-sm ${lobbyMode === "normal" ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-free").className = `btn btn-sm ${lobbyMode === "free" ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-draft").className = `btn btn-sm ${lobbyMode === "draft" ? "btn-primary" : "btn-secondary"}`;
+      $("btn-mode-lawless").className = `btn btn-sm ${isLawless ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-verify").className = `btn btn-sm ${lobbyMode === "verify" ? "btn-primary" : "btn-secondary"}`;
       $("btn-mode-normal").textContent = `⚔️ 通常モード (MYOCT${sfx}-)`;
       $("btn-mode-free").textContent = `🃏 自由編成モード (FREE${sfx}-)`;
       $("btn-mode-draft").textContent = `🎯 ドラフト戦闘 (DRAFT${sfx}-)`;
       $("btn-mode-verify").textContent = `🧪 検証モード (TEST${sfx}-)`;
-      $("players-3-note").classList.toggle("hidden", !p3);
+      $("players-3-note").classList.toggle("hidden", !p3 || isLawless);
       $("free-mode-note").classList.toggle("hidden", lobbyMode !== "free");
       $("draft-mode-note").classList.toggle("hidden", lobbyMode !== "draft");
+      $("lawless-mode-note").classList.toggle("hidden", !isLawless);
       $("verify-mode-note").classList.toggle("hidden", lobbyMode !== "verify");
       $("draft-mode-pool-text").textContent = p3 ? "ランダム30枚" : "ランダム20枚";
       $("btn-local").textContent = `🎮 ローカル${lobbyPlayerCount}人対戦（ドラフトから）`;
       $("btn-preview-2p").textContent = `👁 ${lobbyPlayerCount}人対戦UIプレビュー（即バトル）`;
       const prefix =
-        lobbyMode === "verify" ? `TEST${sfx}` : lobbyMode === "free" ? `FREE${sfx}` : lobbyMode === "draft" ? `DRAFT${sfx}` : `MYOCT${sfx}`;
+        isLawless ? "LAWLESS" : lobbyMode === "verify" ? `TEST${sfx}` : lobbyMode === "free" ? `FREE${sfx}` : lobbyMode === "draft" ? `DRAFT${sfx}` : `MYOCT${sfx}`;
       $("input-join-code").placeholder = `例: ${prefix}-A3K9P2`;
     };
-    $("btn-players-2").addEventListener("click", () => { lobbyPlayerCount = 2; updateLobbyModeUi(); });
+    $("btn-players-2").addEventListener("click", () => { if (lobbyMode === "lawless") return; lobbyPlayerCount = 2; updateLobbyModeUi(); });
     $("btn-players-3").addEventListener("click", () => { lobbyPlayerCount = 3; updateLobbyModeUi(); });
     $("btn-mode-normal").addEventListener("click", () => { lobbyMode = "normal"; updateLobbyModeUi(); });
     $("btn-mode-free").addEventListener("click", () => { lobbyMode = "free"; updateLobbyModeUi(); });
     $("btn-mode-draft").addEventListener("click", () => { lobbyMode = "draft"; updateLobbyModeUi(); });
+    $("btn-mode-lawless").addEventListener("click", () => { lobbyMode = "lawless"; lobbyPlayerCount = 3; updateLobbyModeUi(); });
     $("btn-mode-verify").addEventListener("click", () => { lobbyMode = "verify"; updateLobbyModeUi(); });
 
     $("btn-host").addEventListener("click", () => {
@@ -1404,18 +1425,20 @@
       localViewMode = "p0";
       selectedMulligan.clear();
       selectedTargets = {};
-      const pc = lobbyPlayerCount;
       const myName = ($("input-player-name").value || "").trim() || "プレイヤー1";
       const isVerify = lobbyMode === "verify";
       const isFree = lobbyMode === "free";
       const isDraft = lobbyMode === "draft";
+      const isLawless = lobbyMode === "lawless";
+      const pc = isLawless ? 3 : lobbyPlayerCount;
       const pLabel = pc === 3 ? "3人" : "2人";
-      setConnBadge(isVerify ? `🧪 検証プレビュー(${pLabel})` : isFree ? `🃏 自由編成(${pLabel})` : isDraft ? `🎯 ドラフト(${pLabel})` : `${pLabel}対戦UIプレビュー`, "badge-info");
+      setConnBadge(isVerify ? `🧪 検証プレビュー(${pLabel})` : isLawless ? "🔥 無法プレビュー(3人)" : isFree ? `🃏 自由編成(${pLabel})` : isDraft ? `🎯 ドラフト(${pLabel})` : `${pLabel}対戦UIプレビュー`, "badge-info");
       hostAuthState = ENG.createGameState({
         hideSecretInfo: true,
         verifyMode: isVerify,
         freeDeckMode: isFree,
         draftBattleMode: isDraft,
+        lawlessMode: isLawless,
         playerCount: pc,
         p0Name: myName,
         p1Name: isVerify ? "検証用ダミー（P2）" : "対戦相手（P2）",
@@ -1424,11 +1447,12 @@
       ENG.selectJob(hostAuthState, 0, isVerify ? "fighter" : "knight");
       ENG.selectJob(hostAuthState, 1, isVerify ? "verify_dummy" : "gunman");
       if (pc === 3) ENG.selectJob(hostAuthState, 2, "priest");
-      if (isFree) {
+      if (isFree || isLawless) {
+        const count = isLawless ? 10 : 5;
         const poolIds = DATA.getPoolSkills().filter((s) => s.id !== "064").map((s) => s.id);
-        ENG.setDraftSkills(hostAuthState, 0, poolIds.slice(0, 5));
-        ENG.setDraftSkills(hostAuthState, 1, poolIds.slice(5, 10));
-        if (pc === 3) ENG.setDraftSkills(hostAuthState, 2, poolIds.slice(10, 15));
+        ENG.setDraftSkills(hostAuthState, 0, poolIds.slice(0, count));
+        ENG.setDraftSkills(hostAuthState, 1, poolIds.slice(count, count * 2));
+        if (pc === 3) ENG.setDraftSkills(hostAuthState, 2, poolIds.slice(count * 2, count * 3));
       } else if (isDraft) {
         const totalPicks = pc * 5;
         for (let k = 0; k < totalPicks && hostAuthState.draftPicker !== -1; k++) {
@@ -1602,10 +1626,12 @@
     });
     $("btn-verify-random5").addEventListener("click", () => {
       const pIdx = getActiveSetupPlayerIdx();
+      const isLawless = !!(viewState && viewState.settings && viewState.settings.lawlessMode);
       const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode) && !(viewState.settings && viewState.settings.verifyMode);
-      const pool = DATA.getPoolSkills().filter((s) => !(isFree && s.id === "064")).map((s) => s.id);
+      const targetCount = isLawless ? 10 : 5;
+      const pool = DATA.getPoolSkills().filter((s) => !((isFree || isLawless) && s.id === "064")).map((s) => s.id);
       const picked = [];
-      for (let i = 0; i < 5 && pool.length > 0; i++) {
+      for (let i = 0; i < targetCount && pool.length > 0; i++) {
         const r = Math.floor(Math.random() * pool.length);
         picked.push(pool.splice(r, 1)[0]);
       }
