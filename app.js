@@ -1517,6 +1517,74 @@
       const pIdx = getActiveSetupPlayerIdx();
       handleIntent(pIdx, { kind: "set_draft_skills", skillIds: [] });
     });
+
+    $("btn-deck-save").addEventListener("click", () => {
+      if (!viewState || viewState.phase !== "setup") return;
+      const pIdx = getActiveSetupPlayerIdx();
+      const p = viewState.players[pIdx];
+      const job = p.jobId ? DATA.getJob(p.jobId) : null;
+      const payload = {
+        format: "myoct-deck-v1",
+        savedAt: new Date().toISOString(),
+        jobId: p.jobId || null,
+        jobName: job ? job.name : null,
+        skills: [...p.draftSkillIds],
+        skillNames: p.draftSkillIds.map((id) => {
+          const d = DATA.getSkill(id);
+          return d ? `${d.no} ${d.name}` : id;
+        })
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const safeName = (job ? job.name : "custom").replace(/[\\/:*?"<>|]/g, "_");
+      a.download = `myoct-deck-${safeName}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    $("btn-deck-load").addEventListener("click", () => {
+      if (!viewState || viewState.phase !== "setup") return;
+      const pIdx = getActiveSetupPlayerIdx();
+      const p = viewState.players[pIdx];
+      if (p.ready) {
+        alert("準備完了を解除してから編成を読み込んでください。");
+        return;
+      }
+      $("input-deck-file").value = "";
+      $("input-deck-file").click();
+    });
+
+    $("input-deck-file").addEventListener("change", async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file || !viewState || viewState.phase !== "setup") return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (!data || (!Array.isArray(data.skills) && !data.jobId)) {
+          alert("有効なMyoct編成ファイル（.json）ではありません。");
+          return;
+        }
+        const pIdx = getActiveSetupPlayerIdx();
+        const isVerify = !!(viewState.settings && viewState.settings.verifyMode);
+        if (data.jobId) {
+          const job = DATA.JOBS.find((j) => j.id === data.jobId);
+          if (job && (!job.verifyOnly || isVerify)) {
+            handleIntent(pIdx, { kind: "select_job", jobId: job.id });
+          }
+        }
+        if (Array.isArray(data.skills)) {
+          handleIntent(pIdx, { kind: "set_draft_skills", skillIds: data.skills });
+        }
+      } catch (e) {
+        alert(`編成ファイルの読み込みに失敗しました: ${e.message}`);
+      } finally {
+        ev.target.value = "";
+      }
+    });
     $("btn-verify-random5").addEventListener("click", () => {
       const pIdx = getActiveSetupPlayerIdx();
       const isFree = !!(viewState && viewState.settings && viewState.settings.freeDeckMode) && !(viewState.settings && viewState.settings.verifyMode);
