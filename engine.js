@@ -2487,9 +2487,10 @@ window.MYOCT_ENGINE = (function () {
           notes.push(`🌫️ ［悪魔の霧］によりスロットが「${next.no} ${next.name}」に変化！`);
         }
 
-        if (isInstant && (crimsonReset || !actor.usedBonusActionThisRoll) && actor.hp > 0 && opp.hp > 0) {
+        const hasLivingOpponent = state.players.some((p) => p.index !== playerIdx && p.hp > 0);
+        if (isInstant && actor.hp > 0 && hasLivingOpponent) {
           actor.bonusActionAvailable = true;
-          if (!crimsonReset) actor.usedBonusActionThisRoll = true;
+          actor.usedBonusActionThisRoll = true;
           endRollAfter = false;
         }
       }
