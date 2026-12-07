@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261207e" />
+  <link rel="stylesheet" href="style.css?v=20261207f" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -138,7 +138,10 @@
             </div>
             <div class="npc-rl-bar">
               <span id="npc-rl-stats-text" class="muted small">🧠 RL学習状況：読込中...</span>
-              <button id="btn-npc-rl-reset" class="btn btn-xs btn-ghost">↺ 追加学習リセット</button>
+              <div class="btn-row" style="gap: 6px;">
+                <button id="btn-npc-rl-train" class="btn btn-xs btn-secondary">⚡ 自己対戦で事前学習 (+100戦)</button>
+                <button id="btn-npc-rl-reset" class="btn btn-xs btn-ghost">↺ 学習リセット</button>
+              </div>
             </div>
           </div>
 
@@ -530,10 +533,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261207e"></script>
-  <script src="engine.js?v=20261207e"></script>
-  <script src="net.js?v=20261207e"></script>
-  <script src="ai.js?v=20261207e"></script>
-  <script src="app.js?v=20261207e"></script>
+  <script src="data.js?v=20261207f"></script>
+  <script src="engine.js?v=20261207f"></script>
+  <script src="net.js?v=20261207f"></script>
+  <script src="ai.js?v=20261207f"></script>
+  <script src="app.js?v=20261207f"></script>
 </body>
 </html>

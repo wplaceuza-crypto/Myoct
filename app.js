@@ -1655,6 +1655,23 @@
       broadcastState();
     });
 
+    $("btn-npc-rl-train").addEventListener("click", async () => {
+      if (!AI || !AI.trainSelfPlayAsync) return;
+      const btn = $("btn-npc-rl-train");
+      const statsEl = $("npc-rl-stats-text");
+      btn.disabled = true;
+      btn.textContent = "⚡ 自己対戦学習中...";
+      try {
+        await AI.trainSelfPlayAsync(100, (done, total) => {
+          statsEl.textContent = `⚡ 上級RL 自己対戦で事前学習中... ${done} / ${total}戦`;
+        });
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "⚡ 自己対戦で事前学習 (+100戦)";
+        updateNpcRlStatsUi();
+      }
+    });
+
     $("btn-npc-rl-reset").addEventListener("click", () => {
       if (!AI) return;
       if (!confirm("ブラウザに保存されたNPCの追加学習データを初期化し、事前学習済みの重みに戻しますか？")) return;

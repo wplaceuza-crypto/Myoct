@@ -746,68 +746,127 @@ window.MYOCT_AI = (function () {
     return best;
   }
 
-  // --- Headless Self-Play Trainer (used to generate ai_weights.json) ---
+  // --- Headless Self-Play Trainer (used for pre-training ai_weights.json & in-browser +100 training) ---
+
+  function runSingleSelfPlayGame(w, eps, usePresetsRatio, freeDecks, normalJobs) {
+    const rMode = Math.random();
+    const usePresets = freeDecks.length >= 2 && rMode < usePresetsRatio;
+    const useAiBuild = !usePresets && rMode < usePresetsRatio + 0.25;
+    const st = ENG.createGameState({
+      hideSecretInfo: true,
+      freeDeckMode: usePresets || useAiBuild,
+      playerCount: 2,
+      p0Name: "RL-A",
+      p1Name: "RL-B"
+    });
+
+    const builtJobs = [null, null];
+    const builtSkills = [[], []];
+    for (let i = 0; i < 2; i++) {
+      if (usePresets) {
+        const d = freeDecks[Math.floor(Math.random() * freeDecks.length)];
+        ENG.selectJob(st, i, d.jobId);
+        ENG.setDraftSkills(st, i, d.skills);
+        builtJobs[i] = d.jobId;
+        builtSkills[i] = d.skills;
+      } else if (useAiBuild) {
+        const b = buildRlDeck(5, "rl");
+        ENG.selectJob(st, i, b.jobId);
+        ENG.setDraftSkills(st, i, b.skills);
+        builtJobs[i] = b.jobId;
+        builtSkills[i] = b.skills;
+      } else {
+        const j = normalJobs[Math.floor(Math.random() * normalJobs.length)];
+        ENG.selectJob(st, i, j.id);
+        builtJobs[i] = j.id;
+      }
+      ENG.setPlayerReady(st, i, true);
+    }
+
+    const traces = [[], []];
+    let steps = 0;
+    while (st.phase === "battle" && steps < 85) {
+      const actorIdx = st.activePlayer;
+      const san = ENG.getSanitizedState(st, actorIdx);
+      const act = chooseAction(st, actorIdx, "rl", { weights: w, epsilon: eps, fastTrain: true, skipTrace: true });
+      traces[actorIdx].push({ phi: extractFeatures(san, actorIdx), skillId: act.skillId || "_other" });
+      const res = ENG.performAction(st, actorIdx, act);
+      if (!res || !res.ok) {
+        ENG.performAction(st, actorIdx, { type: "wait", targetIdx: 1 - actorIdx, rpText: "" });
+      }
+      steps++;
+    }
+
+    if (st.phase === "finished" && (st.winner === 0 || st.winner === 1)) {
+      updateWeightsFromTrace(w, traces[0], st.winner === 0 ? 1.0 : -1.0, 0.012);
+      updateWeightsFromTrace(w, traces[1], st.winner === 1 ? 1.0 : -1.0, 0.012);
+      for (let i = 0; i < 2; i++) {
+        const delta = st.winner === i ? 0.025 : -0.02;
+        if (builtJobs[i]) {
+          w.jobBias[builtJobs[i]] = clamp((w.jobBias[builtJobs[i]] || 0) + delta, -1.2, 1.2);
+        }
+        for (const sid of builtSkills[i]) {
+          w.skillBias[sid] = clamp((w.skillBias[sid] || 0) + delta * 0.5, -1.5, 1.5);
+        }
+      }
+    }
+    w.trainedEpisodes += 1;
+  }
+
+  function roundWeights(w) {
+    w.featureWeights = w.featureWeights.map((x) => Math.round(x * 10000) / 10000);
+    for (const k of Object.keys(w.skillBias)) {
+      w.skillBias[k] = Math.round(w.skillBias[k] * 10000) / 10000;
+    }
+    for (const k of Object.keys(w.jobBias || {})) {
+      w.jobBias[k] = Math.round(w.jobBias[k] * 10000) / 10000;
+    }
+    return w;
+  }
 
   function trainSelfPlay(numGames = 300, usePresetsRatio = 0.5) {
     const w = {
       version: 1,
       trainedEpisodes: baseWeights.trainedEpisodes,
       featureWeights: [...baseWeights.featureWeights],
-      skillBias: { ...baseWeights.skillBias }
+      skillBias: { ...baseWeights.skillBias },
+      jobBias: { ...(baseWeights.jobBias || {}) }
     };
     const freeDecks = getNpcDecks("free");
     const normalJobs = DATA.JOBS.filter((j) => !j.verifyOnly);
 
     for (let g = 0; g < numGames; g++) {
-      const usePresets = freeDecks.length >= 2 && Math.random() < usePresetsRatio;
-      const st = ENG.createGameState({
-        hideSecretInfo: true,
-        freeDeckMode: usePresets,
-        playerCount: 2,
-        p0Name: "RL-A",
-        p1Name: "RL-B"
-      });
-
-      for (let i = 0; i < 2; i++) {
-        if (usePresets) {
-          const d = freeDecks[Math.floor(Math.random() * freeDecks.length)];
-          ENG.selectJob(st, i, d.jobId);
-          ENG.setDraftSkills(st, i, d.skills);
-        } else {
-          const j = normalJobs[Math.floor(Math.random() * normalJobs.length)];
-          ENG.selectJob(st, i, j.id);
-        }
-        ENG.setPlayerReady(st, i, true);
-      }
-
-      const traces = [[], []];
       const eps = Math.max(0.08, 0.30 * (1 - g / numGames));
-      let steps = 0;
-      while (st.phase === "battle" && steps < 90) {
-        const actorIdx = st.activePlayer;
-        const san = ENG.getSanitizedState(st, actorIdx);
-        const act = chooseAction(st, actorIdx, "rl", { weights: w, epsilon: eps, fastTrain: true, skipTrace: true });
-        traces[actorIdx].push({ phi: extractFeatures(san, actorIdx), skillId: act.skillId || "_other" });
-        const res = ENG.performAction(st, actorIdx, act);
-        if (!res || !res.ok) {
-          ENG.performAction(st, actorIdx, { type: "wait", targetIdx: 1 - actorIdx, rpText: "" });
+      runSingleSelfPlayGame(w, eps, usePresetsRatio, freeDecks, normalJobs);
+    }
+    return roundWeights(w);
+  }
+
+  function trainSelfPlayAsync(numGames = 100, onProgress = null) {
+    return new Promise((resolve) => {
+      const freeDecks = getNpcDecks("free");
+      const normalJobs = DATA.JOBS.filter((j) => !j.verifyOnly);
+      let done = 0;
+      const chunk = 4;
+
+      function step() {
+        const end = Math.min(numGames, done + chunk);
+        for (; done < end; done++) {
+          const eps = Math.max(0.08, 0.25 * (1 - done / numGames));
+          runSingleSelfPlayGame(activeWeights, eps, 0.45, freeDecks, normalJobs);
+          onlineStats.onlineGames += 1;
         }
-        steps++;
+        if (onProgress) onProgress(done, numGames);
+        if (done < numGames) {
+          setTimeout(step, 0);
+        } else {
+          roundWeights(activeWeights);
+          saveOnlineOverlay();
+          resolve(getStats());
+        }
       }
-
-      if (st.phase === "finished" && (st.winner === 0 || st.winner === 1)) {
-        updateWeightsFromTrace(w, traces[0], st.winner === 0 ? 1.0 : -1.0, 0.012);
-        updateWeightsFromTrace(w, traces[1], st.winner === 1 ? 1.0 : -1.0, 0.012);
-      }
-      w.trainedEpisodes += 1;
-    }
-
-    // Round numbers cleanly for compact JSON
-    w.featureWeights = w.featureWeights.map((x) => Math.round(x * 10000) / 10000);
-    for (const k of Object.keys(w.skillBias)) {
-      w.skillBias[k] = Math.round(w.skillBias[k] * 10000) / 10000;
-    }
-    return w;
+      setTimeout(step, 0);
+    });
   }
 
   return {
@@ -821,6 +880,7 @@ window.MYOCT_AI = (function () {
     autoSetupNpc,
     buildRlDeck,
     chooseDraftPick,
-    trainSelfPlay
+    trainSelfPlay,
+    trainSelfPlayAsync
   };
 })();
