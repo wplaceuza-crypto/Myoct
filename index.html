@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261206b" />
+  <link rel="stylesheet" href="style.css?v=20261206g" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -91,6 +91,24 @@
           </div>
 
           <div class="divider"></div>
+
+          <div class="subpanel random-match-box">
+            <div class="random-match-head">
+              <div>
+                <h3>🎲 ランダムマッチ（自動マッチング）</h3>
+                <p class="muted small">選択中の人数・モードで待機中の相手と自動接続します（招待コード不要）。</p>
+              </div>
+              <button id="btn-random-match" class="btn btn-accent">🎲 ランダムマッチ開始</button>
+            </div>
+            <div id="random-match-waiting" class="random-match-waiting hidden">
+              <div class="qm-status-left">
+                <span class="qm-pulse-dot"></span>
+                <span id="random-match-status-text">対戦相手を検索中...</span>
+                <span id="random-match-timer" class="mono muted small">00:00</span>
+              </div>
+              <button id="btn-random-match-cancel" class="btn btn-sm btn-ghost">✕ キャンセル</button>
+            </div>
+          </div>
 
           <div class="p2p-cards">
             <div class="subpanel">
@@ -480,9 +498,9 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261206f"></script>
-  <script src="engine.js?v=20261206f"></script>
-  <script src="net.js?v=20261206f"></script>
-  <script src="app.js?v=20261206f"></script>
+  <script src="data.js?v=20261206g"></script>
+  <script src="engine.js?v=20261206g"></script>
+  <script src="net.js?v=20261206g"></script>
+  <script src="app.js?v=20261206g"></script>
 </body>
 </html>

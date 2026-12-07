@@ -17,6 +17,8 @@
   let hostAuthState = null; // Authoritative state (used by host & local)
   let viewState = null; // Current rendered state
   let selectedMulligan = new Set();
+  let qmTimerInterval = null;
+  let qmStartedAt = 0;
 
   // DOM refs
   const $ = (id) => document.getElementById(id);
@@ -50,6 +52,59 @@
     el.textContent = text;
     el.className = `status-bar ${type || ""}`;
     el.classList.remove("hidden");
+  }
+
+  function formatElapsed(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    const m = String(Math.floor(sec / 60)).padStart(2, "0");
+    const s = String(sec % 60).padStart(2, "0");
+    return `${m}:${s}`;
+  }
+
+  function updateRandomMatchUi(info) {
+    const waitingBox = $("random-match-waiting");
+    const startBtn = $("btn-random-match");
+    const statusText = $("random-match-status-text");
+    const timerEl = $("random-match-timer");
+    if (!waitingBox || !startBtn) return;
+
+    if (info && info.active) {
+      waitingBox.classList.remove("hidden");
+      startBtn.disabled = true;
+      startBtn.textContent = "🎲 マッチング中...";
+      if (info.phase === "searching") {
+        statusText.textContent = `${info.title || ""} — 待機ルームを検索中...`;
+      } else {
+        statusText.textContent = `${info.title || ""} — 待機中 (${info.connectedCount || 1}/${info.playerCount || 2}人)`;
+      }
+      if (!qmTimerInterval) {
+        qmStartedAt = Date.now();
+        timerEl.textContent = "00:00";
+        qmTimerInterval = setInterval(() => {
+          timerEl.textContent = formatElapsed(Date.now() - qmStartedAt);
+        }, 1000);
+      }
+    } else {
+      waitingBox.classList.add("hidden");
+      startBtn.disabled = false;
+      if (qmTimerInterval) {
+        clearInterval(qmTimerInterval);
+        qmTimerInterval = null;
+      }
+      refreshRandomMatchButtonLabel();
+    }
+  }
+
+  function refreshRandomMatchButtonLabel() {
+    const startBtn = $("btn-random-match");
+    if (!startBtn || startBtn.disabled) return;
+    const pc = lobbyMode === "lawless" ? 3 : lobbyPlayerCount;
+    const modeLabel =
+      lobbyMode === "lawless" ? "🔥 無法" :
+      lobbyMode === "free" ? "🃏 自由編成" :
+      lobbyMode === "draft" ? "🎯 ドラフト" :
+      lobbyMode === "verify" ? "🧪 検証" : "⚔️ 通常";
+    startBtn.textContent = `🎲 ランダムマッチ開始（${modeLabel} / ${pc}人戦）`;
   }
 
   // --- Authoritative Sync ---
@@ -318,6 +373,9 @@
     },
     onDisconnect() {
       setConnBadge("切断", "badge-err");
+    },
+    onRandomMatchState(info) {
+      updateRandomMatchUi(info);
     }
   });
 
@@ -1384,14 +1442,29 @@
       const prefix =
         isLawless ? "LAWLESS" : lobbyMode === "verify" ? `TEST${sfx}` : lobbyMode === "free" ? `FREE${sfx}` : lobbyMode === "draft" ? `DRAFT${sfx}` : `MYOCT${sfx}`;
       $("input-join-code").placeholder = `例: ${prefix}-A3K9P2`;
+      refreshRandomMatchButtonLabel();
     };
-    $("btn-players-2").addEventListener("click", () => { if (lobbyMode === "lawless") return; lobbyPlayerCount = 2; updateLobbyModeUi(); });
-    $("btn-players-3").addEventListener("click", () => { lobbyPlayerCount = 3; updateLobbyModeUi(); });
-    $("btn-mode-normal").addEventListener("click", () => { lobbyMode = "normal"; updateLobbyModeUi(); });
-    $("btn-mode-free").addEventListener("click", () => { lobbyMode = "free"; updateLobbyModeUi(); });
-    $("btn-mode-draft").addEventListener("click", () => { lobbyMode = "draft"; updateLobbyModeUi(); });
-    $("btn-mode-lawless").addEventListener("click", () => { lobbyMode = "lawless"; lobbyPlayerCount = 3; updateLobbyModeUi(); });
-    $("btn-mode-verify").addEventListener("click", () => { lobbyMode = "verify"; updateLobbyModeUi(); });
+    const cancelIfRandomMatching = () => {
+      if (NET.isRandomMatching && NET.isRandomMatching()) {
+        NET.cancelRandomMatch();
+      }
+    };
+    $("btn-players-2").addEventListener("click", () => { if (lobbyMode === "lawless") return; cancelIfRandomMatching(); lobbyPlayerCount = 2; updateLobbyModeUi(); });
+    $("btn-players-3").addEventListener("click", () => { cancelIfRandomMatching(); lobbyPlayerCount = 3; updateLobbyModeUi(); });
+    $("btn-mode-normal").addEventListener("click", () => { cancelIfRandomMatching(); lobbyMode = "normal"; updateLobbyModeUi(); });
+    $("btn-mode-free").addEventListener("click", () => { cancelIfRandomMatching(); lobbyMode = "free"; updateLobbyModeUi(); });
+    $("btn-mode-draft").addEventListener("click", () => { cancelIfRandomMatching(); lobbyMode = "draft"; updateLobbyModeUi(); });
+    $("btn-mode-lawless").addEventListener("click", () => { cancelIfRandomMatching(); lobbyMode = "lawless"; lobbyPlayerCount = 3; updateLobbyModeUi(); });
+    $("btn-mode-verify").addEventListener("click", () => { cancelIfRandomMatching(); lobbyMode = "verify"; updateLobbyModeUi(); });
+
+    $("btn-random-match").addEventListener("click", () => {
+      $("host-code-box").classList.add("hidden");
+      NET.startRandomMatch(lobbyMode, lobbyPlayerCount);
+    });
+
+    $("btn-random-match-cancel").addEventListener("click", () => {
+      NET.cancelRandomMatch();
+    });
 
     $("btn-host").addEventListener("click", () => {
       NET.hostWithCode(lobbyMode, lobbyPlayerCount);

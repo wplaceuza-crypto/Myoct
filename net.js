@@ -18,8 +18,19 @@ window.MYOCT_NET = (function () {
   let rtcPc = null;
   let rtcDc = null;
   let roomCode = "";
-  let currentGameMode = "normal"; // "normal" | "free" | "draft" | "verify"
+  let currentGameMode = "normal"; // "normal" | "free" | "draft" | "lawless" | "verify"
   let currentPlayerCount = 2; // 2 | 3
+
+  // Random Matchmaking (Serverless PeerJS Queue-Beacon + Ephemeral Room Handoff)
+  const QM_SLOT_COUNT = 6;
+  const QM_PROBE_TIMEOUT_MS = 2600;
+  const QM_REDIRECT_TTL_MS = 8000;
+  let qmActive = false;
+  let qmToken = 0;
+  let qmBeaconPeer = null;
+  let qmProbePeer = null;
+  let qmPendingRedirects = [];
+  let isRandomMatchRoom = false;
 
   function normalizeGameMode(m) {
     if (m === true || m === "verify") return "verify";
@@ -68,7 +79,8 @@ window.MYOCT_NET = (function () {
     onMessage: () => {},
     onDisconnect: () => {},
     onSpectatorJoin: () => {},
-    onSpectatorCount: () => {}
+    onSpectatorCount: () => {},
+    onRandomMatchState: () => {}
   };
 
   function setCallbacks(cbs) {
@@ -92,7 +104,24 @@ window.MYOCT_NET = (function () {
       .replace(/[^A-Z0-9]/g, "");
   }
 
+  function releaseBeacon() {
+    try { if (qmBeaconPeer) qmBeaconPeer.destroy(); } catch {}
+    qmBeaconPeer = null;
+    qmPendingRedirects = [];
+  }
+
+  function releaseProbe() {
+    try { if (qmProbePeer) qmProbePeer.destroy(); } catch {}
+    qmProbePeer = null;
+  }
+
   function cleanup() {
+    qmToken += 1;
+    const wasQm = qmActive;
+    qmActive = false;
+    isRandomMatchRoom = false;
+    releaseBeacon();
+    releaseProbe();
     try { if (conn) conn.close(); } catch {}
     for (const k of Object.keys(guestConns)) {
       try { if (guestConns[k]) guestConns[k].close(); } catch {}
@@ -113,6 +142,16 @@ window.MYOCT_NET = (function () {
     roomCode = "";
     mode = "none";
     callbacks.onSpectatorCount(0);
+    if (wasQm) {
+      callbacks.onRandomMatchState({ active: false, phase: "idle" });
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("beforeunload", () => {
+      releaseBeacon();
+      releaseProbe();
+    });
   }
 
   function startLocal(gameMode = "normal", playerCount = 2) {
@@ -214,6 +253,9 @@ window.MYOCT_NET = (function () {
       });
 
       const connectedCount = 1 + Object.values(guestConns).filter((x) => x && x.open).length;
+      if (qmPendingRedirects.length > 0) {
+        qmPendingRedirects.shift();
+      }
       if (!hostReadyNotified) {
         hostReadyNotified = true;
         callbacks.onConnected({
@@ -230,13 +272,34 @@ window.MYOCT_NET = (function () {
 
       if (connectedCount < currentPlayerCount) {
         const info = getModeInfo(currentGameMode, currentPlayerCount);
-        callbacks.onStatus(
-          `P${guestIdx + 1}が参加！（${connectedCount}/${currentPlayerCount}人）招待コード【${info.label}-${roomCode}】であと${currentPlayerCount - connectedCount}人待機中...`,
-          "waiting",
-          `${info.label}-${roomCode}`
-        );
+        if (isRandomMatchRoom) {
+          callbacks.onStatus(
+            `🎲 ランダムマッチ待機中...（${info.title} / ${connectedCount}/${currentPlayerCount}人）あと${currentPlayerCount - connectedCount}人待機中`,
+            "waiting"
+          );
+          callbacks.onRandomMatchState({
+            active: true,
+            phase: "waiting",
+            connectedCount,
+            playerCount: currentPlayerCount,
+            title: info.title
+          });
+        } else {
+          callbacks.onStatus(
+            `P${guestIdx + 1}が参加！（${connectedCount}/${currentPlayerCount}人）招待コード【${info.label}-${roomCode}】であと${currentPlayerCount - connectedCount}人待機中...`,
+            "waiting",
+            `${info.label}-${roomCode}`
+          );
+        }
       } else {
-        callbacks.onStatus(`P2P接続完了！（全員揃いました: ${currentPlayerCount}人戦）`, "connected");
+        if (isRandomMatchRoom) {
+          releaseBeacon();
+          qmActive = false;
+          callbacks.onRandomMatchState({ active: false, phase: "matched" });
+          callbacks.onStatus(`🎲 ランダムマッチ成立！（${currentPlayerCount}人全員揃いました）`, "connected");
+        } else {
+          callbacks.onStatus(`P2P接続完了！（全員揃いました: ${currentPlayerCount}人戦）`, "connected");
+        }
       }
     });
     c.on("data", (data) => {
@@ -425,6 +488,289 @@ window.MYOCT_NET = (function () {
     }
   }
 
+  // --- Serverless Random Matchmaking (PeerJS Queue-Beacon + Room Handoff) ---
+
+  function getBeaconId(info, slotIdx) {
+    return `myoct-qm-${info.prefix}${slotIdx}`;
+  }
+
+  function probeSingleBeacon(probePeer, beaconId, myToken) {
+    return new Promise((resolve) => {
+      if (myToken !== qmToken || !probePeer || probePeer.destroyed) {
+        resolve({ status: "cancelled" });
+        return;
+      }
+      let settled = false;
+      let c = null;
+      let timer = null;
+
+      const done = (result) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        try { probePeer.off("error", onPeerErr); } catch {}
+        try { if (c) c.close(); } catch {}
+        resolve(result);
+      };
+
+      const onPeerErr = (err) => {
+        if (err && err.type === "peer-unavailable") {
+          done({ status: "empty" });
+        }
+      };
+
+      probePeer.on("error", onPeerErr);
+      timer = setTimeout(() => done({ status: "timeout" }), QM_PROBE_TIMEOUT_MS);
+
+      try {
+        c = probePeer.connect(beaconId, {
+          reliable: true,
+          metadata: { role: "qm_join" }
+        });
+      } catch {
+        done({ status: "empty" });
+        return;
+      }
+
+      c.on("data", (data) => {
+        if (!data || typeof data !== "object") return;
+        if (data.type === "qm_redirect" && data.roomCode) {
+          done({ status: "redirect", roomCode: String(data.roomCode) });
+        } else if (data.type === "qm_full") {
+          done({ status: "full" });
+        }
+      });
+      c.on("close", () => done({ status: "empty" }));
+      c.on("error", () => done({ status: "empty" }));
+    });
+  }
+
+  function openProbePeer(myToken) {
+    return new Promise((resolve, reject) => {
+      if (myToken !== qmToken) {
+        reject(new Error("cancelled"));
+        return;
+      }
+      const p = new window.Peer(undefined, {
+        config: ICE_CONFIG,
+        debug: 1
+      });
+      qmProbePeer = p;
+      const timer = setTimeout(() => {
+        try { p.destroy(); } catch {}
+        reject(new Error("probe-open-timeout"));
+      }, 6000);
+      p.on("open", () => {
+        clearTimeout(timer);
+        if (myToken !== qmToken) {
+          try { p.destroy(); } catch {}
+          reject(new Error("cancelled"));
+          return;
+        }
+        resolve(p);
+      });
+      p.on("error", (err) => {
+        if (!p.open) {
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
+    });
+  }
+
+  function hostRandomRoomAndBeacon(gm, pc, info, myToken) {
+    if (myToken !== qmToken) return;
+    mode = "host";
+    currentGameMode = gm;
+    currentPlayerCount = pc;
+    isRandomMatchRoom = true;
+    roomCode = genRoomCode();
+    const gamePeerId = info.prefix + roomCode;
+
+    peer = new window.Peer(gamePeerId, {
+      config: ICE_CONFIG,
+      debug: 1
+    });
+
+    peer.on("open", () => {
+      if (myToken !== qmToken) return;
+      claimBeaconSlot(0, 0);
+    });
+
+    peer.on("connection", (incoming) => {
+      const role = incoming.metadata && incoming.metadata.role ? incoming.metadata.role : "player";
+      if (role === "spectator") {
+        wireSpectatorConn(incoming);
+        return;
+      }
+      let assignedIdx = -1;
+      for (let slot = 1; slot < currentPlayerCount; slot++) {
+        if (!guestConns[slot] || !guestConns[slot].open) {
+          assignedIdx = slot;
+          break;
+        }
+      }
+      if (assignedIdx === -1) {
+        incoming.on("open", () => {
+          incoming.send({
+            type: "reject",
+            message: "定員に達しています。"
+          });
+          setTimeout(() => { try { incoming.close(); } catch {} }, 250);
+        });
+        return;
+      }
+      guestConns[assignedIdx] = incoming;
+      wireHostGuestConn(incoming, assignedIdx);
+    });
+
+    peer.on("error", (err) => {
+      if (myToken !== qmToken) return;
+      callbacks.onStatus(`ランダムマッチ接続エラー: ${err.type || err.message}`, "error");
+    });
+
+    function claimBeaconSlot(slotIdx, raceRetryCount) {
+      if (myToken !== qmToken || mode !== "host") return;
+      if (slotIdx >= QM_SLOT_COUNT) {
+        // Fallback: keep hosting room and wait, notify user
+        callbacks.onStatus("ランダムマッチ待機列が混雑しています。しばらくしてから再度お試しください。", "error");
+        cleanup();
+        return;
+      }
+
+      const beaconId = getBeaconId(info, slotIdx);
+      releaseBeacon();
+      const bp = new window.Peer(beaconId, {
+        config: ICE_CONFIG,
+        debug: 1
+      });
+      qmBeaconPeer = bp;
+
+      bp.on("open", () => {
+        if (myToken !== qmToken) {
+          releaseBeacon();
+          return;
+        }
+        const connectedCount = 1 + Object.values(guestConns).filter((x) => x && x.open).length;
+        callbacks.onStatus(
+          `🎲 ランダムマッチ待機中...（${info.title} / ${connectedCount}/${pc}人）対戦相手を探しています`,
+          "waiting"
+        );
+        callbacks.onRandomMatchState({
+          active: true,
+          phase: "waiting",
+          connectedCount,
+          playerCount: pc,
+          title: info.title
+        });
+      });
+
+      bp.on("connection", (inc) => {
+        inc.on("open", () => {
+          const now = Date.now();
+          qmPendingRedirects = qmPendingRedirects.filter((ts) => now - ts < QM_REDIRECT_TTL_MS);
+          const openGuests = Object.values(guestConns).filter((x) => x && x.open).length;
+          const totalReserved = 1 + openGuests + qmPendingRedirects.length;
+          if (mode === "host" && totalReserved < currentPlayerCount) {
+            qmPendingRedirects.push(now);
+            inc.send({ type: "qm_redirect", roomCode });
+          } else {
+            inc.send({ type: "qm_full" });
+          }
+          setTimeout(() => { try { inc.close(); } catch {} }, 400);
+        });
+      });
+
+      bp.on("error", async (err) => {
+        if (myToken !== qmToken) return;
+        if (err && err.type === "unavailable-id") {
+          releaseBeacon();
+          // Race-condition resolution: someone else may have just claimed this slot.
+          if (raceRetryCount < 1) {
+            await new Promise((r) => setTimeout(r, 250));
+            if (myToken !== qmToken) return;
+            try {
+              const p = await openProbePeer(myToken);
+              const res = await probeSingleBeacon(p, beaconId, myToken);
+              releaseProbe();
+              if (myToken !== qmToken) return;
+              if (res.status === "redirect" && res.roomCode) {
+                callbacks.onStatus(`🎲 対戦相手を発見！ルームへ接続中...`, "connecting");
+                callbacks.onRandomMatchState({ active: false, phase: "connecting" });
+                joinWithCode(res.roomCode, gm, pc);
+                return;
+              }
+            } catch {
+              releaseProbe();
+            }
+          }
+          if (myToken !== qmToken) return;
+          claimBeaconSlot(slotIdx + 1, 0);
+        }
+      });
+    }
+  }
+
+  async function startRandomMatch(gameMode = "normal", playerCount = 2) {
+    cleanup();
+    if (typeof window.Peer === "undefined") {
+      callbacks.onStatus("PeerJSが読み込めませんでした。インターネット接続を確認してください。", "error");
+      return;
+    }
+    const gm = normalizeGameMode(gameMode);
+    const pc = normalizePlayerCount(playerCount, gm);
+    const info = getModeInfo(gm, pc);
+    qmToken += 1;
+    const myToken = qmToken;
+    qmActive = true;
+
+    callbacks.onStatus(`🎲 ランダムマッチ検索中...（${info.title}）`, "connecting");
+    callbacks.onRandomMatchState({
+      active: true,
+      phase: "searching",
+      connectedCount: 1,
+      playerCount: pc,
+      title: info.title
+    });
+
+    let foundRoomCode = null;
+    try {
+      const p = await openProbePeer(myToken);
+      for (let slotIdx = 0; slotIdx < QM_SLOT_COUNT; slotIdx++) {
+        if (myToken !== qmToken) return;
+        const res = await probeSingleBeacon(p, getBeaconId(info, slotIdx), myToken);
+        if (res.status === "cancelled") return;
+        if (res.status === "redirect" && res.roomCode) {
+          foundRoomCode = res.roomCode;
+          break;
+        }
+      }
+      releaseProbe();
+    } catch {
+      releaseProbe();
+      if (myToken !== qmToken) return;
+    }
+
+    if (myToken !== qmToken) return;
+
+    if (foundRoomCode) {
+      qmActive = false;
+      callbacks.onRandomMatchState({ active: false, phase: "connecting" });
+      callbacks.onStatus(`🎲 対戦相手を発見！（${info.title}）P2P接続中...`, "connecting");
+      joinWithCode(foundRoomCode, gm, pc);
+      return;
+    }
+
+    // Nobody waiting -> become Host and advertise on a Queue Beacon
+    hostRandomRoomAndBeacon(gm, pc, info, myToken);
+  }
+
+  function cancelRandomMatch() {
+    if (!qmActive && !isRandomMatchRoom) return;
+    cleanup();
+    callbacks.onStatus("ランダムマッチをキャンセルしました。", "");
+  }
+
   // --- Manual Serverless WebRTC SDP Fallback (2P) ---
 
   async function createManualOffer(gameMode = "normal") {
@@ -559,6 +905,9 @@ window.MYOCT_NET = (function () {
     hostWithCode,
     joinWithCode,
     spectateWithCode,
+    startRandomMatch,
+    cancelRandomMatch,
+    isRandomMatching: () => qmActive,
     createManualOffer,
     acceptManualOffer,
     acceptManualAnswer,
