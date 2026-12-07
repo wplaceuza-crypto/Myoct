@@ -131,6 +131,11 @@ window.MYOCT_ENGINE = (function () {
       solarEclipseTurns: 0, // 097 日蝕
       solarEclipseSpdPenalty: 0,
       greatMistakeTurns: 0, // 098 大いなる過ち
+      abyssalLightRegenTurns: 0, // 099 神淵へ至る灼光 (毎T HP+3 & マナ+2)
+      manaBlockTurns: 0, // 099 マナ獲得不能
+      shineWaveTurns: 0, // 100 シャインウェーブ
+      strangeDrinkDeathTurns: 0, // 102 奇妙な飲料 (2ロル後死亡)
+      backfireFieldTurns: 0, // 103 背炎の陣 (確定+20% & スキル使用時ATK自傷/最大HP減)
       activeLockonStacks: 0,
       pendingLockonStacks: 0,
       activeArcherCharge: false,
@@ -652,6 +657,9 @@ window.MYOCT_ENGINE = (function () {
     if (p.thousandWingsTurns > 0 && p.thousandWingsSpd > 0) {
       spd += p.thousandWingsSpd;
     }
+    if (p.backfireFieldTurns > 0) {
+      acc += 20;
+    }
 
     if (!ignoreDebuffs) {
       if (p.warriorDefDebuffTurns > 0) def -= 6;
@@ -738,6 +746,10 @@ window.MYOCT_ENGINE = (function () {
       return 0;
     }
     if (amount > 0) {
+      if (player.manaBlockTurns > 0) {
+        notes.push(`🚫 ${player.name}はマナ獲得不能のためマナを得られない！`);
+        return 0;
+      }
       const total = amount + player.manaGainBonus + player.nextManaBonus;
       player.nextManaBonus = 0;
       player.mana += total;
@@ -1105,7 +1117,9 @@ window.MYOCT_ENGINE = (function () {
       () => { if (target.nextManaBonus > 0) { target.nextManaBonus = 0; return true; } return false; },
       () => { if (target.overheatBonus > 0) { target.overheatBonus = 0; return true; } return false; },
       () => { if (target.extraTurnQueued > 0) { target.extraTurnQueued = 0; return true; } return false; },
-      () => { if (target.nextAttackBurnsMaxHp > 0) { target.nextAttackBurnsMaxHp = 0; return true; } return false; }
+      () => { if (target.nextAttackBurnsMaxHp > 0) { target.nextAttackBurnsMaxHp = 0; return true; } return false; },
+      () => { if (target.abyssalLightRegenTurns > 0) { target.abyssalLightRegenTurns = 0; return true; } return false; },
+      () => { if (target.shineWaveTurns > 0) { target.shineWaveTurns = 0; return true; } return false; }
     ];
 
     for (const fn of checks) {
@@ -1125,6 +1139,44 @@ window.MYOCT_ENGINE = (function () {
       if (target.acc > baseJob.acc) { target.acc = baseJob.acc; cleared++; }
     }
     return cleared;
+  }
+
+  function clearRandomBuffOrSpecial(target) {
+    const baseJob = DATA.getJob(target.jobId);
+    const pool = [];
+    if (target.activeLockonStacks > 0 || target.pendingLockonStacks > 0) pool.push({ label: "ロックオン", run: () => { target.activeLockonStacks = 0; target.pendingLockonStacks = 0; } });
+    if (target.activeArcherCharge || target.pendingArcherCharge) pool.push({ label: "引き絞り", run: () => { target.activeArcherCharge = false; target.pendingArcherCharge = false; } });
+    if (target.scytheActive) pool.push({ label: "大鎌", run: () => { target.scytheActive = false; } });
+    if (target.godsWarriorActive) pool.push({ label: "大剣", run: () => { target.godsWarriorActive = false; } });
+    if (target.dragonSlayerActive) pool.push({ label: "大斧槍", run: () => { target.dragonSlayerActive = false; target.dragonSlayerNormalCd = 0; target.dragonSlayerStrikeReady = false; target.dragonSlayerStrikePending = false; } });
+    if (target.phantomTwinActive) pool.push({ label: "双剣", run: () => { target.phantomTwinActive = false; } });
+    if (target.thousandWingsTurns > 0) pool.push({ label: "千星を漕ぐ翼", run: () => { target.thousandWingsTurns = 0; target.thousandWingsSpd = 0; target.thousandWingsAtkReady = false; } });
+    if (target.dragonDescentStacks > 0) pool.push({ label: "龍臨", run: () => { target.dragonDescentStacks = 0; } });
+    if (target.starWingTurns > 0 || target.starWingStoredDmg > 0) pool.push({ label: "星を呑む翼", run: () => { target.starWingTurns = 0; target.starWingStoredDmg = 0; } });
+    if (target.cosmicTurns > 0 || target.cosmicReady) pool.push({ label: "コズミック", run: () => { target.cosmicTurns = 0; target.cosmicReady = false; target.cosmicSlowStacks = 0; } });
+    if (target.goldRushTurns > 0) pool.push({ label: "ゴールドラッシュ", run: () => { target.goldRushTurns = 0; } });
+    if (target.inciteTurns > 0) pool.push({ label: "扇動", run: () => { target.inciteTurns = 0; } });
+    if (target.blazingFlameBuffTurns > 0) pool.push({ label: "煌天バフ", run: () => { target.blazingFlameBuffTurns = 0; } });
+    if (target.purityImmuneTurns > 0) pool.push({ label: "聖潔", run: () => { target.purityImmuneTurns = 0; } });
+    if (target.freeWillTurns > 0) pool.push({ label: "自由意志", run: () => { target.freeWillTurns = 0; } });
+    if (target.nonEuclideanTurns > 0) pool.push({ label: "非ユークリッド", run: () => { target.nonEuclideanTurns = 0; } });
+    if (target.hellGateStacks > 0) pool.push({ label: "地獄門", run: () => { target.hellGateStacks = 0; } });
+    if (target.hellionDefActive) pool.push({ label: "拒食", run: () => { target.hellionDefActive = false; } });
+    if (target.rebirthStacks > 0) pool.push({ label: "再誕", run: () => { target.rebirthStacks = 0; } });
+    if (target.lifeClingLeft > 0) pool.push({ label: "生への執着", run: () => { target.lifeClingLeft = 0; } });
+    if (target.muramasaStacks > 0) pool.push({ label: "ムラマサ", run: () => { target.muramasaStacks = 0; } });
+    if (target.accelStacks > 0) pool.push({ label: "加速", run: () => { target.accelStacks = 0; } });
+    if (target.manaGainBonus > 0) pool.push({ label: "マナの宝珠", run: () => { target.manaGainBonus = 0; } });
+    if (target.abyssalLightRegenTurns > 0) pool.push({ label: "神淵の加護", run: () => { target.abyssalLightRegenTurns = 0; } });
+    if (target.shineWaveTurns > 0) pool.push({ label: "シャインウェーブ", run: () => { target.shineWaveTurns = 0; } });
+    if (target.atk > baseJob.atk || target.thisRollAtkBuff > 0) pool.push({ label: "攻撃力強化", run: () => { target.atk = Math.min(target.atk, baseJob.atk); target.thisRollAtkBuff = 0; } });
+    if (target.def > baseJob.def) pool.push({ label: "防御力強化", run: () => { target.def = baseJob.def; } });
+    if (target.spd > baseJob.spd || target.thisRollSpdBuff > 0) pool.push({ label: "速度強化", run: () => { target.spd = Math.min(target.spd, baseJob.spd); target.thisRollSpdBuff = 0; } });
+    if (target.acc > baseJob.acc || target.thisRollAccBuff > 0) pool.push({ label: "確定率強化", run: () => { target.acc = Math.min(target.acc, baseJob.acc); target.thisRollAccBuff = 0; } });
+    if (pool.length === 0) return null;
+    const picked = pool[randInt(0, pool.length - 1)];
+    picked.run();
+    return picked.label;
   }
 
   function triggerDragonFollowup(state, actor, opp, notes) {
@@ -1195,6 +1247,9 @@ window.MYOCT_ENGINE = (function () {
     }
     if (def.id === "098" && !opp.attackedLastRoll) {
       return { ok: false, reason: "相手が前ロルに攻撃していないため不可" };
+    }
+    if (def.id === "099" && p.turn < 10) {
+      return { ok: false, reason: `10ターン経過後に発動可(現在${p.turn})` };
     }
     return { ok: true };
   }
@@ -1767,6 +1822,7 @@ window.MYOCT_ENGINE = (function () {
         actor.parrotDebuffs = [];
         actor.healNegateStacks = 0;
         actor.healBlockTurns = 0;
+        actor.manaBlockTurns = 0;
         actor.propagandaTurns = 0;
         actor.gravityTurns = 0;
         actor.cursedBookStacks = 0;
@@ -2206,6 +2262,70 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       }
+      case "099": {
+        const dur = 2 + oh;
+        healPlayer(actor, 6 + oh, notes);
+        actor.abyssalLightRegenTurns += dur;
+        notes.push(`🌟 ［神淵へ至る灼光］${dur}ターン毎ターン体力+3＆マナ+2を獲得！`);
+        const removed = clearRandomBuffOrSpecial(opp);
+        if (removed) {
+          notes.push(`💥 ${opp.name}の［${removed}］を解除！`);
+        } else {
+          notes.push(`💨 ${opp.name}に解除できるバフ・特殊状態はなかった。`);
+        }
+        if (canReceiveDebuff(opp)) {
+          opp.healBlockTurns += dur;
+          opp.manaBlockTurns += dur;
+          notes.push(`🚫 ${opp.name}に${dur}ターン回復不能＆マナ獲得不能を付与！`);
+        } else {
+          notes.push(`✨ ${opp.name}はデバフを無効化した！`);
+        }
+        break;
+      }
+      case "100": {
+        const dur = 2 + oh;
+        actor.shineWaveTurns += dur;
+        notes.push(`🌊 ［シャインウェーブ］${dur}ターンの間、スキル発動ごとに体力3回復＆回復分ダメージ！`);
+        break;
+      }
+      case "101": {
+        if (canReceiveBuff(actor)) {
+          const curDef = Math.max(0, aStats.def);
+          const spdGain = curDef * (5 + oh);
+          actor.spd += spdGain;
+          notes.push(`🛡️💨 ［シールドブースト］現在防御力(${curDef})×${5 + oh} → 速度+${spdGain}！`);
+        } else {
+          notes.push(`🚫 強化不可状態のため速度上昇しなかった！`);
+        }
+        break;
+      }
+      case "102": {
+        if (canReceiveBuff(actor)) {
+          actor.maxHp = Math.max(1, actor.maxHp * 2);
+          actor.hp = Math.max(1, actor.hp * 2);
+          actor.atk *= 2;
+          if (actor.def > 0) actor.def *= 2;
+          actor.spd *= 2;
+          actor.acc *= 2;
+          notes.push(`🧪 ［奇妙な飲料］全ステータス2倍！（HP:${actor.hp}/${actor.maxHp} ATK:${actor.atk} DEF:${actor.def} SPD:${actor.spd} ACC:${actor.acc}%）`);
+        } else {
+          notes.push(`🚫 強化不可状態のためステータスは変化しなかった！`);
+        }
+        actor.strangeDrinkDeathTurns = 2 + oh;
+        notes.push(`☠️ ペナルティ：${actor.strangeDrinkDeathTurns}ロール後に死亡する…！`);
+        break;
+      }
+      case "103": {
+        const dur = 2 + oh;
+        actor.backfireFieldTurns += dur;
+        if (canReceiveDebuff(opp)) {
+          opp.backfireFieldTurns += dur;
+          notes.push(`🔥 ［背炎の陣］${dur}ターンの間、お互いの確定率+20%＆スキル使用時に自身の攻撃力分ダメージ＆最大体力減少！`);
+        } else {
+          notes.push(`🔥 ［背炎の陣］${dur}ターンの間、${actor.name}に確定率+20%＆スキル使用ペナルティ（${opp.name}はデバフ無効）！`);
+        }
+        break;
+      }
       default: {
         const ce = skillDef.customEffect;
         if (ce) {
@@ -2440,6 +2560,8 @@ window.MYOCT_ENGINE = (function () {
         }
 
         // 036 呪われし刃 negation (stacks!)
+        const hadShineWave = actor.shineWaveTurns > 0;
+        const hadBackfireField = actor.backfireFieldTurns > 0;
         if (actor.nextSkillNegatedStacks > 0) {
           actor.nextSkillNegatedStacks -= 1;
           notes.push(`🗡️ ［呪われし刃］の呪いによりスキル効果が無効化された！`);
@@ -2451,6 +2573,24 @@ window.MYOCT_ENGINE = (function () {
             executeSkillEffect(state, playerIdx, skillDef, slot, action.extraTarget, notes, false, opp.index);
             // 010 龍臨 follow-up
             if (skillDef.id !== "010") triggerDragonFollowup(state, actor, opp, notes);
+            // 100 シャインウェーブ follow-up (heal 3 & deal healed amount to opp)
+            if (hadShineWave && actor.hp > 0) {
+              const healed = healPlayer(actor, 3, notes);
+              if (healed > 0 && opp.hp > 0) {
+                notes.push(`🌊 ［シャインウェーブ］回復分(${healed})のダメージを${opp.name}に与える！`);
+                applyDamage(state, opp, healed, { fixedDamage: true, isSkillDamage: true, attacker: actor }, notes);
+              }
+            }
+          }
+        }
+        // 103 背炎の陣 penalty (using any skill damages self by own ATK & reduces maxHp by same amount)
+        if (hadBackfireField && actor.hp > 0) {
+          const bfDmg = Math.max(0, getEffectiveStats(actor).atk);
+          if (bfDmg > 0) {
+            notes.push(`🔥 ［背炎の陣］スキル使用ペナルティ！自身の攻撃力分(${bfDmg})のダメージ＆最大体力-${bfDmg}！`);
+            actor.maxHp = Math.max(1, actor.maxHp - bfDmg);
+            if (actor.hp > actor.maxHp) actor.hp = actor.maxHp;
+            applyDamage(state, actor, bfDmg, { fixedDamage: true, isSkillDamage: true, isSelfSkill: true }, notes);
           }
         }
 
@@ -2601,6 +2741,7 @@ window.MYOCT_ENGINE = (function () {
         actor.parrotDebuffs = [];
         actor.healNegateStacks = 0;
         actor.healBlockTurns = 0;
+        actor.manaBlockTurns = 0;
         actor.propagandaTurns = 0;
         actor.gravityTurns = 0;
         actor.cursedBookStacks = 0;
@@ -2722,6 +2863,9 @@ window.MYOCT_ENGINE = (function () {
     }
     if (actor.goldRushTurns > 0) actor.goldRushTurns -= 1;
     if (actor.healBlockTurns > 0) actor.healBlockTurns -= 1;
+    if (actor.manaBlockTurns > 0) actor.manaBlockTurns -= 1;
+    if (actor.shineWaveTurns > 0) actor.shineWaveTurns -= 1;
+    if (actor.backfireFieldTurns > 0) actor.backfireFieldTurns -= 1;
     if (actor.propagandaTurns > 0) actor.propagandaTurns -= 1;
     if (actor.inciteTurns > 0) actor.inciteTurns -= 1;
     if (actor.gravityTurns > 0) actor.gravityTurns -= 1;
@@ -2819,6 +2963,26 @@ window.MYOCT_ENGINE = (function () {
         } else {
           endNotes.push(`🩸 ［大いなる過ち］終了判定 1d2→[${r}]（回復無効なし）`);
         }
+      }
+    }
+
+    // 099 神淵へ至る灼光 end-of-roll regen (HP+3 & mana+2)
+    if (actor.abyssalLightRegenTurns > 0 && state.phase === "battle" && actor.hp > 0) {
+      actor.abyssalLightRegenTurns -= 1;
+      endNotes.push(`🌟 ［神淵へ至る灼光］継続効果！体力+3＆マナ+2！`);
+      healPlayer(actor, 3, endNotes);
+      gainMana(state, actor, 2, false, endNotes);
+    }
+
+    // 102 奇妙な飲料 death countdown
+    if (actor.strangeDrinkDeathTurns > 0 && state.phase === "battle" && actor.hp > 0) {
+      actor.strangeDrinkDeathTurns -= 1;
+      if (actor.strangeDrinkDeathTurns === 0) {
+        endNotes.push(`☠️ ［奇妙な飲料］2ロール経過！${actor.name}はペナルティで死亡した…！`);
+        actor.hp = 0;
+        checkDeathAndRevives(state, actor.index, true, endNotes);
+      } else {
+        endNotes.push(`🧪 ［奇妙な飲料］死亡ペナルティまで残り${actor.strangeDrinkDeathTurns}ロール…`);
       }
     }
 

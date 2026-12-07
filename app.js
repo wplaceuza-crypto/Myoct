@@ -749,6 +749,11 @@
     if (p.interstellarTurns > 0) tags.push(`🌌 インターステラー(速度-50/CT停止・残${p.interstellarTurns})`);
     if (p.solarEclipseTurns > 0) tags.push(`🌑 日蝕(速度-${p.solarEclipseSpdPenalty}・残${p.solarEclipseTurns})`);
     if (p.greatMistakeTurns > 0) tags.push(`🩸 大いなる過ち(残${p.greatMistakeTurns})`);
+    if (p.abyssalLightRegenTurns > 0) tags.push(`🌟 神淵再生(残${p.abyssalLightRegenTurns})`);
+    if (p.manaBlockTurns > 0) tags.push(`🚫 マナ獲得不能(残${p.manaBlockTurns})`);
+    if (p.shineWaveTurns > 0) tags.push(`🌊 シャインウェーブ(残${p.shineWaveTurns})`);
+    if (p.strangeDrinkDeathTurns > 0) tags.push(`☠️ 飲料ペナ(残${p.strangeDrinkDeathTurns})`);
+    if (p.backfireFieldTurns > 0) tags.push(`🔥 背炎の陣(残${p.backfireFieldTurns})`);
     if (p.flying) tags.push(`🦅 飛翔(通常攻撃回避)`);
     if (p.usedSacredPrayerLastRoll) tags.push(`🙏 祈り連携待機`);
     if (p.silenceTurns > 0) tags.push(`🔇 静寂(残${p.silenceTurns})`);
