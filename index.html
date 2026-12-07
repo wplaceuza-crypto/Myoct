@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261207b" />
+  <link rel="stylesheet" href="style.css?v=20261207c" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -107,6 +107,38 @@
                 <span id="random-match-timer" class="mono muted small">00:00</span>
               </div>
               <button id="btn-random-match-cancel" class="btn btn-sm btn-ghost">✕ キャンセル</button>
+            </div>
+          </div>
+
+          <div class="subpanel npc-match-box">
+            <div class="random-match-head">
+              <div>
+                <h3>🤖 NPCと対戦（強化学習ソロモード）</h3>
+                <p class="muted small">初級／中級／強化学習RLのNPCと対戦（自由編成・無法では保存済みガチ／クソ編成を指定可能）。</p>
+              </div>
+              <button id="btn-npc-start" class="btn btn-primary">🤖 NPCと対戦開始</button>
+            </div>
+            <div class="npc-controls-grid">
+              <div class="npc-ctrl-item">
+                <label for="select-npc-difficulty" class="muted small">難易度</label>
+                <select id="select-npc-difficulty">
+                  <option value="easy">🟢 初級（ルーキー）</option>
+                  <option value="normal">🟡 中級（タクティシャン）</option>
+                  <option value="rl" selected>🔴 上級（強化学習RL）</option>
+                </select>
+              </div>
+              <div id="npc1-deck-wrap" class="npc-ctrl-item hidden">
+                <label for="select-npc1-deck" class="muted small">NPC1 編成</label>
+                <select id="select-npc1-deck"></select>
+              </div>
+              <div id="npc2-deck-wrap" class="npc-ctrl-item hidden">
+                <label for="select-npc2-deck" class="muted small">NPC2 編成（3人戦）</label>
+                <select id="select-npc2-deck"></select>
+              </div>
+            </div>
+            <div class="npc-rl-bar">
+              <span id="npc-rl-stats-text" class="muted small">🧠 RL学習状況：読込中...</span>
+              <button id="btn-npc-rl-reset" class="btn btn-xs btn-ghost">↺ 追加学習リセット</button>
             </div>
           </div>
 
@@ -498,9 +530,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261207b"></script>
-  <script src="engine.js?v=20261207b"></script>
-  <script src="net.js?v=20261207b"></script>
-  <script src="app.js?v=20261207b"></script>
+  <script src="data.js?v=20261207c"></script>
+  <script src="engine.js?v=20261207c"></script>
+  <script src="net.js?v=20261207c"></script>
+  <script src="ai.js?v=20261207c"></script>
+  <script src="app.js?v=20261207c"></script>
 </body>
 </html>

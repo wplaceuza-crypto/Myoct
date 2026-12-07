@@ -219,6 +219,47 @@ input[type="text"]:focus, textarea:focus {
   100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
 }
 
+.npc-match-box {
+  margin-bottom: 12px;
+  border-color: rgba(16, 185, 129, 0.5);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(56, 189, 248, 0.08));
+}
+.npc-match-box h3 { margin: 0 0 4px; font-size: 1rem; }
+.npc-match-box p { margin: 0; }
+.npc-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.npc-ctrl-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.npc-ctrl-item select {
+  background: #10131c;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 0.84rem;
+}
+.npc-rl-bar {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn-xs {
+  padding: 3px 8px;
+  font-size: 0.75rem;
+}
+
 .p2p-cards {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -4,6 +4,7 @@
   const DATA = window.MYOCT_DATA;
   const ENG = window.MYOCT_ENGINE;
   const NET = window.MYOCT_NET;
+  const AI = window.MYOCT_AI;
 
   let sessionMode = "none"; // "local" | "host" | "guest" | "spectator"
   let myPlayerIdx = 0; // In local mode, switches dynamically or pinned via localViewMode
@@ -19,6 +20,9 @@
   let selectedMulligan = new Set();
   let qmTimerInterval = null;
   let qmStartedAt = 0;
+  let npcConfig = { enabled: false, difficulty: "rl", npcIndices: [], presetIds: {} };
+  let npcTimer = null;
+  let npcMatchRecorded = false;
 
   // DOM refs
   const $ = (id) => document.getElementById(id);
@@ -105,6 +109,116 @@
       lobbyMode === "draft" ? "🎯 ドラフト" :
       lobbyMode === "verify" ? "🧪 検証" : "⚔️ 通常";
     startBtn.textContent = `🎲 ランダムマッチ開始（${modeLabel} / ${pc}人戦）`;
+    const npcBtn = $("btn-npc-start");
+    if (npcBtn) {
+      npcBtn.textContent = `🤖 NPCと対戦（${modeLabel} / ${pc}人戦）`;
+    }
+    refreshNpcDeckSelectors();
+  }
+
+  function updateNpcRlStatsUi() {
+    const el = $("npc-rl-stats-text");
+    if (!el || !AI) return;
+    const st = AI.getStats();
+    const wr = st.onlineGames > 0 ? Math.round((st.onlineWins / st.onlineGames) * 100) + "%" : "--%";
+    el.textContent = `🧠 RL学習状況：事前学習 ${st.baseTrainedEpisodes}戦 ＋ 追加学習 ${st.onlineGames}戦（NPC勝率 ${wr}）`;
+  }
+
+  function refreshNpcDeckSelectors() {
+    if (!AI) return;
+    const isPresetMode = lobbyMode === "free" || lobbyMode === "lawless";
+    const pc = lobbyMode === "lawless" ? 3 : lobbyPlayerCount;
+    const w1 = $("npc1-deck-wrap");
+    const w2 = $("npc2-deck-wrap");
+    if (!w1 || !w2) return;
+    w1.classList.toggle("hidden", !isPresetMode);
+    w2.classList.toggle("hidden", !isPresetMode || pc < 3);
+    if (!isPresetMode) return;
+
+    const decks = AI.getNpcDecks(lobbyMode === "lawless" ? "lawless" : "free");
+    for (const selId of ["select-npc1-deck", "select-npc2-deck"]) {
+      const sel = $(selId);
+      if (!sel) continue;
+      const prev = sel.value;
+      sel.innerHTML = `<option value="random">🎲 ランダム（保存済み編成から自動）</option>`;
+      for (const d of decks) {
+        const opt = document.createElement("option");
+        opt.value = d.id;
+        opt.textContent = `${d.name} (${d.jobName})`;
+        sel.appendChild(opt);
+      }
+      if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+    }
+  }
+
+  function clearNpcTimer() {
+    if (npcTimer) {
+      clearTimeout(npcTimer);
+      npcTimer = null;
+    }
+  }
+
+  function scheduleNpcIfNeeded() {
+    clearNpcTimer();
+    if (!npcConfig.enabled || !hostAuthState || !AI) return;
+
+    if (hostAuthState.phase === "finished") {
+      if (!npcMatchRecorded && npcConfig.difficulty === "rl") {
+        npcMatchRecorded = true;
+        AI.recordMatchOutcome(hostAuthState.winner, npcConfig.npcIndices);
+        updateNpcRlStatsUi();
+      }
+      return;
+    }
+
+    // Draft battle NPC auto-pick
+    if (hostAuthState.phase === "setup" && hostAuthState.settings && hostAuthState.settings.draftBattleMode) {
+      const turnIdx = hostAuthState.draftTurnIdx;
+      const allPicked = hostAuthState.players.every((p) => p.drawnSlots.length >= 5);
+      if (!allPicked && npcConfig.npcIndices.includes(turnIdx)) {
+        npcTimer = setTimeout(() => {
+          if (!npcConfig.enabled || !hostAuthState || hostAuthState.phase !== "setup") return;
+          const pickId = AI.chooseDraftPick(hostAuthState, turnIdx, npcConfig.difficulty);
+          if (pickId) {
+            ENG.pickDraftSkill(hostAuthState, turnIdx, pickId);
+            // If all draft picks are now done, mark NPCs ready
+            if (hostAuthState.players.every((p) => p.drawnSlots.length >= 5)) {
+              for (const nIdx of npcConfig.npcIndices) {
+                if (!hostAuthState.players[nIdx].ready) {
+                  ENG.setPlayerReady(hostAuthState, nIdx, true);
+                }
+              }
+            }
+            broadcastState();
+          }
+        }, 350);
+      } else if (allPicked) {
+        let changed = false;
+        for (const nIdx of npcConfig.npcIndices) {
+          if (!hostAuthState.players[nIdx].ready) {
+            ENG.setPlayerReady(hostAuthState, nIdx, true);
+            changed = true;
+          }
+        }
+        if (changed) broadcastState();
+      }
+      return;
+    }
+
+    // Battle phase NPC auto-action
+    if (hostAuthState.phase === "battle" && npcConfig.npcIndices.includes(hostAuthState.activePlayer)) {
+      const actorIdx = hostAuthState.activePlayer;
+      npcTimer = setTimeout(() => {
+        if (!npcConfig.enabled || !hostAuthState || hostAuthState.phase !== "battle" || hostAuthState.activePlayer !== actorIdx) return;
+        const action = AI.chooseAction(hostAuthState, actorIdx, npcConfig.difficulty);
+        const res = ENG.performAction(hostAuthState, actorIdx, action);
+        if (!res || !res.ok) {
+          const fallbackTarget = hostAuthState.players.find((p) => p.index !== actorIdx && p.hp > 0)?.index ?? 0;
+          ENG.performAction(hostAuthState, actorIdx, { type: "pass", targetIdx: fallbackTarget, rpText: "様子を見た…" });
+        }
+        broadcastState();
+      }, 450);
+    }
   }
 
   // --- Authoritative Sync ---
@@ -131,6 +245,7 @@
       const vIdx = getLocalViewerIdx();
       viewState = ENG.getSanitizedState(hostAuthState, vIdx);
       render();
+      scheduleNpcIfNeeded();
     } else if (sessionMode === "host") {
       viewState = ENG.getSanitizedState(hostAuthState, 0);
       for (let gIdx = 1; gIdx < hostAuthState.players.length; gIdx++) {
@@ -219,6 +334,17 @@
         hostAuthState = ENG.createGameState(settings);
         selectedMulligan.clear();
         selectedTargets = {};
+        if (npcConfig.enabled && AI) {
+          AI.startMatchEpisode();
+          npcMatchRecorded = false;
+          for (const nIdx of npcConfig.npcIndices) {
+            AI.autoSetupNpc(hostAuthState, nIdx, {
+              difficulty: npcConfig.difficulty,
+              presetId: npcConfig.presetIds[nIdx] || "random",
+              npcName: hostAuthState.players[nIdx].name
+            });
+          }
+        }
         res = { ok: true };
         break;
       }
@@ -397,7 +523,7 @@
   }
 
   function renderViewSwitcher() {
-    const show = sessionMode === "local" && viewState && viewState.phase !== "setup";
+    const show = sessionMode === "local" && !npcConfig.enabled && viewState && viewState.phase !== "setup";
     $("view-switcher").classList.toggle("hidden", !show);
     const is3P = !!(viewState && viewState.players && viewState.players.length === 3);
     $("btn-view-p2").classList.toggle("hidden", !is3P);
@@ -475,7 +601,7 @@
     const pIdx = getActiveSetupPlayerIdx();
     const p = viewState.players[pIdx];
 
-    $("local-setup-switcher").classList.toggle("hidden", sessionMode !== "local");
+    $("local-setup-switcher").classList.toggle("hidden", sessionMode !== "local" || npcConfig.enabled);
     $("btn-setup-p2").classList.toggle("hidden", !is3P);
     if (sessionMode === "local") {
       $("btn-setup-p0").className = `btn btn-sm ${localSetupTab === 0 ? "btn-primary" : "btn-secondary"}`;
@@ -1477,6 +1603,65 @@
       NET.cancelRandomMatch();
     });
 
+    $("btn-npc-start").addEventListener("click", () => {
+      if (!AI) return;
+      NET.cleanup();
+      clearNpcTimer();
+      const isLawless = lobbyMode === "lawless";
+      const isFree = lobbyMode === "free";
+      const isDraft = lobbyMode === "draft";
+      const isVerify = lobbyMode === "verify";
+      const pc = isLawless ? 3 : lobbyPlayerCount;
+      const diff = $("select-npc-difficulty").value || "rl";
+      const diffLabel = diff === "easy" ? "初級" : diff === "normal" ? "中級" : "強化学習RL";
+      const myName = ($("input-player-name").value || "").trim() || "決闘者";
+
+      sessionMode = "local";
+      myPlayerIdx = 0;
+      localSetupTab = 0;
+      localViewMode = "p0";
+      selectedMulligan.clear();
+      selectedTargets = {};
+
+      const npcIndices = pc === 3 ? [1, 2] : [1];
+      const presetIds = {
+        1: ($("select-npc1-deck") && $("select-npc1-deck").value) || "random",
+        2: ($("select-npc2-deck") && $("select-npc2-deck").value) || "random"
+      };
+      npcConfig = { enabled: true, difficulty: diff, npcIndices, presetIds };
+      npcMatchRecorded = false;
+      AI.startMatchEpisode();
+
+      setConnBadge(`🤖 NPC戦(${diffLabel})`, "badge-ok");
+      hostAuthState = ENG.createGameState({
+        hideSecretInfo: true,
+        verifyMode: isVerify,
+        freeDeckMode: isFree,
+        draftBattleMode: isDraft,
+        lawlessMode: isLawless,
+        playerCount: pc,
+        p0Name: myName,
+        p1Name: `🤖 NPC1(${diffLabel})`,
+        p2Name: `🤖 NPC2(${diffLabel})`
+      });
+
+      for (const nIdx of npcIndices) {
+        AI.autoSetupNpc(hostAuthState, nIdx, {
+          difficulty: diff,
+          presetId: presetIds[nIdx],
+          npcName: hostAuthState.players[nIdx].name
+        });
+      }
+      broadcastState();
+    });
+
+    $("btn-npc-rl-reset").addEventListener("click", () => {
+      if (!AI) return;
+      if (!confirm("ブラウザに保存されたNPCの追加学習データを初期化し、事前学習済みの重みに戻しますか？")) return;
+      AI.resetOnlineLearning();
+      updateNpcRlStatsUi();
+    });
+
     $("btn-host").addEventListener("click", () => {
       NET.hostWithCode(lobbyMode, lobbyPlayerCount);
     });
@@ -1599,8 +1784,12 @@
 
     const goLobby = () => {
       NET.cleanup();
+      clearNpcTimer();
+      npcConfig = { enabled: false, difficulty: "rl", npcIndices: [], presetIds: {} };
+      npcMatchRecorded = false;
       sessionMode = "none";
       localViewMode = "auto";
+      updateNpcRlStatsUi();
       hostAuthState = null;
       viewState = null;
       selectedMulligan.clear();
@@ -1978,6 +2167,11 @@
     startHeartbeat();
     wireEvents();
     const customCount = await DATA.loadCustomSkills();
+    if (AI) {
+      await AI.init();
+      refreshNpcDeckSelectors();
+      updateNpcRlStatsUi();
+    }
     const total = DATA.getPoolSkills().length;
     $("pool-badge").textContent = `収録スキル: ${total}種${customCount > 0 ? ` (カスタム+${customCount})` : ""}`;
     showScreen("lobby");
