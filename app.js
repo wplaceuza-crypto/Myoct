@@ -214,7 +214,7 @@
         const res = ENG.performAction(hostAuthState, actorIdx, action);
         if (!res || !res.ok) {
           const fallbackTarget = hostAuthState.players.find((p) => p.index !== actorIdx && p.hp > 0)?.index ?? 0;
-          ENG.performAction(hostAuthState, actorIdx, { type: "pass", targetIdx: fallbackTarget, rpText: "様子を見た…" });
+          ENG.performAction(hostAuthState, actorIdx, { type: "wait", targetIdx: fallbackTarget, rpText: "様子を見た…" });
         }
         broadcastState();
       }, 450);

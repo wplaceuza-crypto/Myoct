@@ -362,8 +362,8 @@ window.MYOCT_AI = (function () {
       }
     }
 
-    // 5. Pass (always legal; useful for 096 Dragon Slayer or when silenced/cold-sleeping)
-    actions.push({ type: "pass", targetIdx: primaryTarget, skillId: "_pass" });
+    // 5. Wait/Pass (always legal; useful for 096 Dragon Slayer or when silenced/cold-sleeping)
+    actions.push({ type: "wait", targetIdx: primaryTarget, skillId: "_wait" });
     return actions;
   }
 
@@ -395,7 +395,7 @@ window.MYOCT_AI = (function () {
 
     // If this was an ［即効］ skill and it's STILL our turn, look 1 step further!
     if (sim.activePlayer === npcIdx && chainDepth > 0 && sim.players[npcIdx].hp > 0) {
-      const followUps = enumerateActions(sim, npcIdx).filter((a) => a.type !== "pass");
+      const followUps = enumerateActions(sim, npcIdx).filter((a) => a.type !== "wait");
       let bestFollow = -9.0;
       const maxCheck = Math.min(followUps.length, 8);
       for (let i = 0; i < maxCheck; i++) {
@@ -410,9 +410,9 @@ window.MYOCT_AI = (function () {
     const bias = (weights.skillBias && weights.skillBias[action.skillId]) ? weights.skillBias[action.skillId] : 0;
 
     if (mode === "normal") {
-      return h + (action.type === "pass" ? -0.25 : 0);
+      return h + (action.type === "wait" ? -0.25 : 0);
     }
-    return 0.65 * v + 0.35 * h + 0.14 * bias + (action.type === "pass" ? -0.22 : 0);
+    return 0.65 * v + 0.35 * h + 0.14 * bias + (action.type === "wait" ? -0.22 : 0);
   }
 
   function scoreAction(sanState, npcIdx, action, mode, weights, samples = 2, chainDepth = 1) {
@@ -435,7 +435,7 @@ window.MYOCT_AI = (function () {
     if (action.type === "archer_draw") {
       return `🏹 静かに弦を引き絞った…`;
     }
-    if (action.type === "pass") {
+    if (action.type === "wait") {
       return me && me.dragonSlayerActive ? `🐉 龍殺しの構えで様子を見た…` : `状況を窺っている…`;
     }
     const def = DATA.getSkill(action.skillId);
@@ -452,7 +452,7 @@ window.MYOCT_AI = (function () {
     const sanState = ENG.getSanitizedState(fullState, npcIdx);
     const actions = enumerateActions(sanState, npcIdx);
     if (actions.length === 0) {
-      return { type: "pass", targetIdx: 0, rpText: "行動不能…" };
+      return { type: "wait", targetIdx: 0, rpText: "行動不能…" };
     }
     if (actions.length === 1) {
       return { ...actions[0], rpText: buildRpText(actions[0], sanState, npcIdx) };
@@ -465,7 +465,7 @@ window.MYOCT_AI = (function () {
 
     if (difficulty === "easy") {
       // Easy: avoid pass unless only option, lightly favor heal when low HP, otherwise random with tiny heuristic nudge
-      const nonPass = actions.filter((a) => a.type !== "pass");
+      const nonPass = actions.filter((a) => a.type !== "wait");
       const pool = nonPass.length > 0 ? nonPass : actions;
       const me = sanState.players[npcIdx];
       if (me && me.hp < me.maxHp * 0.45 && Math.random() < 0.65) {
@@ -495,7 +495,7 @@ window.MYOCT_AI = (function () {
     } else {
       // RL-Hybrid (Upper tier)
       if (epsilon > 0 && Math.random() < epsilon) {
-        const nonPass = actions.filter((a) => a.type !== "pass");
+        const nonPass = actions.filter((a) => a.type !== "wait");
         const pool = nonPass.length > 0 ? nonPass : actions;
         chosen = pool[Math.floor(Math.random() * pool.length)];
       } else {
@@ -535,7 +535,7 @@ window.MYOCT_AI = (function () {
       for (let i = 0; i < FEATURE_DIM; i++) {
         weights.featureWeights[i] = clamp(weights.featureWeights[i] + gradScale * phi[i], -3.0, 3.0);
       }
-      if (skillId && skillId !== "_pass" && skillId !== "_other") {
+      if (skillId && skillId !== "_wait" && skillId !== "_other") {
         const cur = weights.skillBias[skillId] || 0;
         weights.skillBias[skillId] = clamp(cur + 0.02 * delta, -1.5, 1.5);
       }
@@ -673,7 +673,7 @@ window.MYOCT_AI = (function () {
         traces[actorIdx].push({ phi: extractFeatures(san, actorIdx), skillId: act.skillId || "_other" });
         const res = ENG.performAction(st, actorIdx, act);
         if (!res || !res.ok) {
-          ENG.performAction(st, actorIdx, { type: "pass", targetIdx: 1 - actorIdx, rpText: "" });
+          ENG.performAction(st, actorIdx, { type: "wait", targetIdx: 1 - actorIdx, rpText: "" });
         }
         steps++;
       }

@@ -2496,7 +2496,7 @@ window.MYOCT_ENGINE = (function () {
         }
       }
       triggerDragonFollowup(state, actor, opp, notes);
-    } else if (action.type === "wait") {
+    } else if (action.type === "wait" || action.type === "pass") {
       actionTitle = "様子を見る / 終了";
       if (actor.dragonSlayerActive && !actor.usedBonusActionThisRoll && !actor.bonusActionAvailable) {
         actor.dragonSlayerStrikePending = true;
