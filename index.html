@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261207f" />
+  <link rel="stylesheet" href="style.css?v=20261207g" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -138,8 +138,11 @@
             </div>
             <div class="npc-rl-bar">
               <span id="npc-rl-stats-text" class="muted small">🧠 RL学習状況：読込中...</span>
-              <div class="btn-row" style="gap: 6px;">
+              <div class="btn-row" style="gap: 6px; flex-wrap: wrap;">
                 <button id="btn-npc-rl-train" class="btn btn-xs btn-secondary">⚡ 自己対戦で事前学習 (+100戦)</button>
+                <button id="btn-npc-rl-export" class="btn btn-xs btn-secondary" title="学習済み重みを ai_weights.json として保存">💾 重みJSON書き出し</button>
+                <button id="btn-npc-rl-import" class="btn btn-xs btn-ghost" title="ai_weights.json を読み込む">📂 重み読込</button>
+                <input id="input-rl-weights-file" type="file" accept=".json,application/json" class="hidden" />
                 <button id="btn-npc-rl-reset" class="btn btn-xs btn-ghost">↺ 学習リセット</button>
               </div>
             </div>
@@ -533,10 +536,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261207f"></script>
-  <script src="engine.js?v=20261207f"></script>
-  <script src="net.js?v=20261207f"></script>
-  <script src="ai.js?v=20261207f"></script>
-  <script src="app.js?v=20261207f"></script>
+  <script src="data.js?v=20261207g"></script>
+  <script src="engine.js?v=20261207g"></script>
+  <script src="net.js?v=20261207g"></script>
+  <script src="ai.js?v=20261207g"></script>
+  <script src="app.js?v=20261207g"></script>
 </body>
 </html>

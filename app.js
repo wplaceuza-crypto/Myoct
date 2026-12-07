@@ -1672,6 +1672,43 @@
       }
     });
 
+    $("btn-npc-rl-export").addEventListener("click", () => {
+      if (!AI || !AI.exportWeights) return;
+      const data = AI.exportWeights();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "ai_weights.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    $("btn-npc-rl-import").addEventListener("click", () => {
+      const inp = $("input-rl-weights-file");
+      if (!inp) return;
+      inp.value = "";
+      inp.click();
+    });
+
+    $("input-rl-weights-file").addEventListener("change", async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file || !AI || !AI.importWeights) return;
+      try {
+        const obj = JSON.parse(await file.text());
+        if (!AI.importWeights(obj)) {
+          alert("有効な ai_weights.json ファイルではありません。");
+          return;
+        }
+        updateNpcRlStatsUi();
+        alert(`学習済み重みを読み込みました！（学習数: ${obj.trainedEpisodes || 0}戦）`);
+      } catch (e) {
+        alert("重みファイルの読み込みに失敗しました: " + (e.message || e));
+      }
+    });
+
     $("btn-npc-rl-reset").addEventListener("click", () => {
       if (!AI) return;
       if (!confirm("ブラウザに保存されたNPCの追加学習データを初期化し、事前学習済みの重みに戻しますか？")) return;

@@ -869,11 +869,53 @@ window.MYOCT_AI = (function () {
     });
   }
 
+  function exportWeights() {
+    const out = {
+      version: activeWeights.version || 1,
+      trainedEpisodes: Math.max(activeWeights.trainedEpisodes || 0, (baseWeights.trainedEpisodes || 0) + (onlineStats.onlineGames || 0)),
+      featureWeights: activeWeights.featureWeights.map((x) => Math.round(x * 10000) / 10000),
+      skillBias: {},
+      jobBias: {}
+    };
+    for (const k of Object.keys(activeWeights.skillBias || {})) {
+      out.skillBias[k] = Math.round(activeWeights.skillBias[k] * 10000) / 10000;
+    }
+    for (const k of Object.keys(activeWeights.jobBias || {})) {
+      out.jobBias[k] = Math.round(activeWeights.jobBias[k] * 10000) / 10000;
+    }
+    return out;
+  }
+
+  function importWeights(obj) {
+    if (!obj || !Array.isArray(obj.featureWeights) || obj.featureWeights.length !== FEATURE_DIM) {
+      return false;
+    }
+    activeWeights = {
+      version: obj.version || 1,
+      trainedEpisodes: Number(obj.trainedEpisodes) || 0,
+      featureWeights: obj.featureWeights.map(Number),
+      skillBias: { ...(obj.skillBias || {}) },
+      jobBias: { ...(obj.jobBias || {}) }
+    };
+    baseWeights = {
+      version: activeWeights.version,
+      trainedEpisodes: activeWeights.trainedEpisodes,
+      featureWeights: [...activeWeights.featureWeights],
+      skillBias: { ...activeWeights.skillBias },
+      jobBias: { ...activeWeights.jobBias }
+    };
+    onlineStats = { onlineGames: 0, onlineWins: 0 };
+    saveOnlineOverlay();
+    return true;
+  }
+
   return {
     init,
     getNpcDecks,
     getStats,
     resetOnlineLearning,
+    exportWeights,
+    importWeights,
     startMatchEpisode,
     chooseAction,
     recordMatchOutcome,
