@@ -1,13 +1,18 @@
-// Myoct! RPCG - 3-Tier NPC AI & Reinforcement Learning Engine (Easy / Normal / RL-Hybrid + Online TD Learning)
+// Myoct! RPCG - 4-Tier NPC AI & Deep RL Engine
+// Tiers: easy / normal / rl (Linear TD) / apex (5,249-param MLP + 2-Ply Expectimax Counter-Play + League Self-Play)
 
 window.MYOCT_AI = (function () {
   const DATA = window.MYOCT_DATA;
   const ENG = window.MYOCT_ENGINE;
 
-  const STORAGE_KEY = "myoct_rl_online_v1";
+  const STORAGE_KEY = "myoct_rl_online_v2";
+  const LEGACY_STORAGE_KEY = "myoct_rl_online_v1";
   const FEATURE_DIM = 20;
+  const MLP_IN = 48;
+  const MLP_H1 = 64;
+  const MLP_H2 = 32;
+  const MLP_PARAM_COUNT = MLP_IN * MLP_H1 + MLP_H1 + MLP_H1 * MLP_H2 + MLP_H2 + MLP_H2 + 1; // 5,249
 
-  // Baseline hand-crafted prior weights (refined by self-play pre-training in ai_weights.json + online TD updates)
   const PRIOR_FEATURE_WEIGHTS = [
     1.15,  // 0: myHpRatio
     -1.25, // 1: oppMinHpRatio
@@ -24,37 +29,198 @@ window.MYOCT_AI = (function () {
     -0.55, // 12: myDebuffScore
     0.58,  // 13: oppDebuffScore
     0.25,  // 14: readySkillsDiff
-    0.35,  // 15: exiledDiff (oppExiled - myExiled)
+    0.35,  // 15: exiledDiff
     0.05,  // 16: turnNorm
-    -0.75, // 17: aliveOppsNorm (fewer living opponents is better)
+    -0.75, // 17: aliveOppsNorm
     0.60,  // 18: myKillThreat
     0.0    // 19: bias
   ];
 
+  // Deterministic PRNG for reproducible He initialization
+  function createSeededRng(seed = 20261207) {
+    let s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function createFreshMlp(seed = 20261207) {
+    const rnd = createSeededRng(seed);
+    const gauss = () => {
+      const u1 = Math.max(1e-7, rnd());
+      const u2 = rnd();
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    const scale1 = Math.sqrt(2 / MLP_IN) * 0.5;
+    const scale2 = Math.sqrt(2 / MLP_H1) * 0.5;
+    const scale3 = Math.sqrt(1 / MLP_H2) * 0.5;
+
+    const w1 = new Array(MLP_H1 * MLP_IN);
+    for (let i = 0; i < w1.length; i++) w1[i] = Math.round(gauss() * scale1 * 10000) / 10000;
+    const b1 = new Array(MLP_H1).fill(0);
+
+    const w2 = new Array(MLP_H2 * MLP_H1);
+    for (let i = 0; i < w2.length; i++) w2[i] = Math.round(gauss() * scale2 * 10000) / 10000;
+    const b2 = new Array(MLP_H2).fill(0);
+
+    const w3 = new Array(MLP_H2);
+    for (let i = 0; i < w3.length; i++) w3[i] = Math.round(gauss() * scale3 * 10000) / 10000;
+
+    return {
+      inDim: MLP_IN,
+      h1: MLP_H1,
+      h2: MLP_H2,
+      mlpEpisodes: 0,
+      w1,
+      b1,
+      w2,
+      b2,
+      w3,
+      b3: 0
+    };
+  }
+
+  function cloneMlp(m) {
+    if (!m || !Array.isArray(m.w1)) return createFreshMlp();
+    return {
+      inDim: m.inDim || MLP_IN,
+      h1: m.h1 || MLP_H1,
+      h2: m.h2 || MLP_H2,
+      mlpEpisodes: Number(m.mlpEpisodes) || 0,
+      w1: [...m.w1],
+      b1: [...m.b1],
+      w2: [...m.w2],
+      b2: [...m.b2],
+      w3: [...m.w3],
+      b3: Number(m.b3) || 0
+    };
+  }
+
+  function isValidMlp(m) {
+    return (
+      m &&
+      Array.isArray(m.w1) && m.w1.length === MLP_H1 * MLP_IN &&
+      Array.isArray(m.b1) && m.b1.length === MLP_H1 &&
+      Array.isArray(m.w2) && m.w2.length === MLP_H2 * MLP_H1 &&
+      Array.isArray(m.b2) && m.b2.length === MLP_H2 &&
+      Array.isArray(m.w3) && m.w3.length === MLP_H2
+    );
+  }
+
+  function mlpForward(mlp, x) {
+    const a1 = new Array(MLP_H1);
+    const w1 = mlp.w1;
+    const b1 = mlp.b1;
+    for (let i = 0; i < MLP_H1; i++) {
+      let sum = b1[i];
+      const off = i * MLP_IN;
+      for (let j = 0; j < MLP_IN; j++) sum += w1[off + j] * x[j];
+      a1[i] = sum > 0 ? sum : 0; // ReLU
+    }
+
+    const a2 = new Array(MLP_H2);
+    const w2 = mlp.w2;
+    const b2 = mlp.b2;
+    for (let i = 0; i < MLP_H2; i++) {
+      let sum = b2[i];
+      const off = i * MLP_H1;
+      for (let j = 0; j < MLP_H1; j++) sum += w2[off + j] * a1[j];
+      a2[i] = sum > 0 ? sum : 0; // ReLU
+    }
+
+    let z3 = mlp.b3;
+    const w3 = mlp.w3;
+    for (let i = 0; i < MLP_H2; i++) z3 += w3[i] * a2[i];
+    const out = Math.tanh(z3);
+    return { a1, a2, out };
+  }
+
+  function mlpBackprop(mlp, x, target, lr = 0.004) {
+    const { a1, a2, out } = mlpForward(mlp, x);
+    const err = clamp(target - out, -1.5, 1.5);
+    const dZ3 = err * (1 - out * out); // tanh derivative
+    const decay = 1 - 1e-4;
+
+    const w3 = mlp.w3;
+    const dA2 = new Array(MLP_H2);
+    for (let i = 0; i < MLP_H2; i++) {
+      dA2[i] = dZ3 * w3[i];
+      w3[i] = clamp(w3[i] * decay + lr * dZ3 * a2[i], -3.0, 3.0);
+    }
+    mlp.b3 = clamp(mlp.b3 + lr * dZ3, -2.0, 2.0);
+
+    const w2 = mlp.w2;
+    const b2 = mlp.b2;
+    const dA1 = new Array(MLP_H1).fill(0);
+    for (let i = 0; i < MLP_H2; i++) {
+      if (a2[i] <= 0) continue;
+      const dZ2 = clamp(dA2[i], -1.0, 1.0);
+      const off = i * MLP_H1;
+      for (let j = 0; j < MLP_H1; j++) {
+        dA1[j] += dZ2 * w2[off + j];
+        w2[off + j] = clamp(w2[off + j] * decay + lr * dZ2 * a1[j], -3.0, 3.0);
+      }
+      b2[i] = clamp(b2[i] + lr * dZ2, -2.0, 2.0);
+    }
+
+    const w1 = mlp.w1;
+    const b1 = mlp.b1;
+    for (let i = 0; i < MLP_H1; i++) {
+      if (a1[i] <= 0) continue;
+      const dZ1 = clamp(dA1[i], -1.0, 1.0);
+      const off = i * MLP_IN;
+      for (let j = 0; j < MLP_IN; j++) {
+        w1[off + j] = clamp(w1[off + j] * decay + lr * dZ1 * x[j], -3.0, 3.0);
+      }
+      b1[i] = clamp(b1[i] + lr * dZ1, -2.0, 2.0);
+    }
+  }
+
+  function roundMlp(mlp) {
+    if (!isValidMlp(mlp)) return createFreshMlp();
+    const r4 = (v) => Math.round(v * 10000) / 10000;
+    return {
+      inDim: MLP_IN,
+      h1: MLP_H1,
+      h2: MLP_H2,
+      mlpEpisodes: Number(mlp.mlpEpisodes) || 0,
+      w1: mlp.w1.map(r4),
+      b1: mlp.b1.map(r4),
+      w2: mlp.w2.map(r4),
+      b2: mlp.b2.map(r4),
+      w3: mlp.w3.map(r4),
+      b3: r4(mlp.b3 || 0)
+    };
+  }
+
   let baseWeights = {
-    version: 1,
+    version: 2,
     trainedEpisodes: 0,
     featureWeights: [...PRIOR_FEATURE_WEIGHTS],
     skillBias: {},
-    jobBias: {}
+    jobBias: {},
+    mlp: createFreshMlp()
   };
 
   let activeWeights = {
-    version: 1,
+    version: 2,
     trainedEpisodes: 0,
     featureWeights: [...PRIOR_FEATURE_WEIGHTS],
     skillBias: {},
-    jobBias: {}
+    jobBias: {},
+    mlp: createFreshMlp()
   };
 
   let onlineStats = {
     onlineGames: 0,
-    onlineWins: 0
+    onlineWins: 0,
+    leagueGames: 0
   };
 
   let npcDecks = [];
-  let episodeTraces = {}; // npcIdx -> [{ phi, skillId }]
-  let episodeBuiltDecks = {}; // npcIdx -> { jobId, skills } for deck-building RL evolution
+  let episodeTraces = {}; // npcIdx -> [{ phi20, phi48, skillId }]
+  let episodeBuiltDecks = {}; // npcIdx -> { jobId, skills }
 
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
@@ -79,11 +245,12 @@ window.MYOCT_AI = (function () {
         const w = await res.json();
         if (w && Array.isArray(w.featureWeights) && w.featureWeights.length === FEATURE_DIM) {
           baseWeights = {
-            version: w.version || 1,
+            version: w.version || 2,
             trainedEpisodes: Number(w.trainedEpisodes) || 0,
             featureWeights: w.featureWeights.map(Number),
             skillBias: { ...(w.skillBias || {}) },
-            jobBias: { ...(w.jobBias || {}) }
+            jobBias: { ...(w.jobBias || {}) },
+            mlp: isValidMlp(w.mlp) ? cloneMlp(w.mlp) : createFreshMlp()
           };
         }
       }
@@ -95,15 +262,16 @@ window.MYOCT_AI = (function () {
 
   function loadOnlineOverlay() {
     activeWeights = {
-      version: baseWeights.version,
+      version: 2,
       trainedEpisodes: baseWeights.trainedEpisodes,
       featureWeights: [...baseWeights.featureWeights],
       skillBias: { ...baseWeights.skillBias },
-      jobBias: { ...(baseWeights.jobBias || {}) }
+      jobBias: { ...(baseWeights.jobBias || {}) },
+      mlp: cloneMlp(baseWeights.mlp)
     };
-    onlineStats = { onlineGames: 0, onlineWins: 0 };
+    onlineStats = { onlineGames: 0, onlineWins: 0, leagueGames: 0 };
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!raw) return;
       const saved = JSON.parse(raw);
       if (saved && Array.isArray(saved.featureWeights) && saved.featureWeights.length === FEATURE_DIM) {
@@ -115,9 +283,13 @@ window.MYOCT_AI = (function () {
       if (saved && saved.jobBias && typeof saved.jobBias === "object") {
         activeWeights.jobBias = { ...activeWeights.jobBias, ...saved.jobBias };
       }
+      if (saved && isValidMlp(saved.mlp)) {
+        activeWeights.mlp = cloneMlp(saved.mlp);
+      }
       if (saved && saved.onlineStats) {
         onlineStats.onlineGames = Number(saved.onlineStats.onlineGames) || 0;
         onlineStats.onlineWins = Number(saved.onlineStats.onlineWins) || 0;
+        onlineStats.leagueGames = Number(saved.onlineStats.leagueGames) || 0;
       }
     } catch {}
   }
@@ -127,10 +299,11 @@ window.MYOCT_AI = (function () {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          version: activeWeights.version,
+          version: 2,
           featureWeights: activeWeights.featureWeights,
           skillBias: activeWeights.skillBias,
           jobBias: activeWeights.jobBias,
+          mlp: roundMlp(activeWeights.mlp),
           onlineStats
         })
       );
@@ -138,7 +311,10 @@ window.MYOCT_AI = (function () {
   }
 
   function resetOnlineLearning() {
-    try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {}
     loadOnlineOverlay();
   }
 
@@ -151,12 +327,15 @@ window.MYOCT_AI = (function () {
   function getStats() {
     return {
       baseTrainedEpisodes: baseWeights.trainedEpisodes,
+      mlpEpisodes: (activeWeights.mlp && activeWeights.mlp.mlpEpisodes) || 0,
+      mlpParamCount: MLP_PARAM_COUNT,
       onlineGames: onlineStats.onlineGames,
-      onlineWins: onlineStats.onlineWins
+      onlineWins: onlineStats.onlineWins,
+      leagueGames: onlineStats.leagueGames
     };
   }
 
-  // --- Feature Extraction (strictly from sanitized state: zero peeking!) ---
+  // --- Feature Extraction (20-dim linear + 48-dim deep MLP, strictly from sanitized state!) ---
 
   function computeBuffScore(p) {
     let s = 0;
@@ -203,9 +382,7 @@ window.MYOCT_AI = (function () {
   function extractFeatures(sanState, playerIdx) {
     const me = sanState.players[playerIdx];
     const opps = sanState.players.filter((p) => p.index !== playerIdx && p.hp > 0);
-    if (!me || me.hp <= 0) {
-      return new Array(FEATURE_DIM).fill(0);
-    }
+    if (!me || me.hp <= 0) return new Array(FEATURE_DIM).fill(0);
     if (opps.length === 0) {
       const f = new Array(FEATURE_DIM).fill(0);
       f[0] = 1;
@@ -215,8 +392,8 @@ window.MYOCT_AI = (function () {
 
     const myStats = ENG.getEffectiveStats(me);
     const oppStatsList = opps.map((o) => ENG.getEffectiveStats(o));
-
     const avg = (arr) => arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+
     const myHpRatio = me.hp / Math.max(1, me.maxHp);
     const oppMinHpRatio = Math.min(...opps.map((o) => o.hp / Math.max(1, o.maxHp)));
     const avgOppHp = avg(opps.map((o) => o.hp));
@@ -232,14 +409,12 @@ window.MYOCT_AI = (function () {
       [...(p.initialSlots || []), ...(p.drawnSlots || [])].filter(
         (sl) => !sl.exiled && sl.cdRemaining === 0 && sl.skillId && sl.skillId !== "???"
       ).length;
-    const countExiled = (p) =>
-      (p.drawnSlots || []).filter((sl) => sl.exiled).length;
+    const countExiled = (p) => (p.drawnSlots || []).filter((sl) => sl.exiled).length;
 
     const myReady = countReady(me);
     const avgOppReady = avg(opps.map(countReady));
     const myExiled = countExiled(me);
     const avgOppExiled = avg(opps.map(countExiled));
-
     const minOppEffHp = Math.min(...opps.map((o) => o.hp + o.shield));
     const myKillThreat = myStats.atk + (me.shieldSpikeBonus || 0) >= minOppEffHp ? 1 : 0;
 
@@ -267,6 +442,88 @@ window.MYOCT_AI = (function () {
     ];
   }
 
+  function extractFeatures48(sanState, playerIdx) {
+    const f20 = extractFeatures(sanState, playerIdx);
+    const me = sanState.players[playerIdx];
+    const opps = sanState.players.filter((p) => p.index !== playerIdx && p.hp > 0);
+    if (!me || me.hp <= 0 || opps.length === 0) {
+      return [...f20, ...new Array(MLP_IN - FEATURE_DIM).fill(0)];
+    }
+
+    const myStats = ENG.getEffectiveStats(me);
+    const oppStatsList = opps.map((o) => ENG.getEffectiveStats(o));
+    const maxOppShield = Math.max(...opps.map((o) => o.shield || 0));
+    const maxOppDef = Math.max(...oppStatsList.map((s) => s.def || 0));
+    const maxOppMana = Math.max(...opps.map((o) => o.mana || 0));
+    const maxOppTurn = Math.max(...opps.map((o) => o.turn || 0));
+    const maxOppAtk = Math.max(...oppStatsList.map((s) => s.atk || 0));
+
+    const oppHasRebirth = opps.some((o) => o.rebirthStacks > 0) ? 1 : 0;
+    const oppHasStarWing = opps.some((o) => o.starWingTurns > 0) ? 1 : 0;
+    const oppHasVoid = opps.some((o) => (o.drawnSlots || []).some((sl) => sl.skillId === "092" && !sl.exiled)) ? 1 : 0;
+    const oppHasColdSleep = opps.some((o) => o.coldSleepTurns > 0) ? 1 : 0;
+    const oppHasBigAttackReady = opps.some((o) =>
+      (o.drawnSlots || []).some((sl) => !sl.exiled && sl.cdRemaining === 0 && ["073", "081", "049", "022", "057", "055", "099"].includes(sl.skillId))
+    ) ? 1 : 0;
+    const oppLocked = opps.some((o) => o.interstellarSpdTurns > 0 || o.silenceTurns > 0 || o.blindTurns > 0) ? 1 : 0;
+
+    const mySlots = [...(me.initialSlots || []), ...(me.drawnSlots || [])].filter((sl) => !sl.exiled && sl.cdRemaining === 0 && sl.skillId && sl.skillId !== "???");
+    let myInstantReady = 0;
+    let myHealReady = 0;
+    let myDefenseReady = 0;
+    let myDisruptReady = 0;
+    let myAttackReady = 0;
+    let myHasBreakOrEclipse = 0;
+    for (const sl of mySlots) {
+      const d = DATA.getSkill(sl.skillId);
+      if (!d) continue;
+      if (d.tags && d.tags.includes("即効")) myInstantReady++;
+      if (["init_sacred_prayer", "056", "069", "082", "095", "044", "099", "100"].includes(d.id)) myHealReady = 1;
+      if (d.category === "defense") myDefenseReady = 1;
+      if (d.category === "obstruction") myDisruptReady = 1;
+      if (d.category === "attack") myAttackReady = 1;
+      if (d.id === "075" || d.id === "094" || d.id === "099") myHasBreakOrEclipse = 1;
+    }
+
+    const myDanger = (me.hp + me.shield <= maxOppAtk * 1.4 || me.strangeDrinkDeathTurns === 1) ? 1 : 0;
+
+    return [
+      ...f20,
+      // 20..27: My tactical state
+      clamp((me.shield || 0) / 30, 0, 2),
+      clamp((myStats.def || 0) / 20, -1, 2),
+      clamp((me.mana || 0) / 12, 0, 2),
+      (me.turn || 0) >= 9 ? 1 : 0,
+      me.rebirthStacks > 0 ? 1 : 0,
+      me.starWingTurns > 0 ? 1 : 0,
+      me.shineWaveTurns > 0 ? 1 : 0,
+      clamp((me.shieldSpikeBonus || 0) / 20, 0, 2),
+      // 28..35: Opponent tactical state
+      clamp(maxOppShield / 30, 0, 2),
+      clamp(maxOppDef / 20, -1, 2),
+      clamp(maxOppMana / 12, 0, 2),
+      maxOppTurn >= 9 ? 1 : 0,
+      oppHasRebirth,
+      oppHasStarWing,
+      oppHasVoid,
+      oppHasColdSleep,
+      // 36..41: Non-linear interactions
+      f20[0] * f20[1],
+      f20[18] * (1 - oppHasRebirth),
+      clamp(((me.shield || 0) / 30) * ((myStats.def || 0) / 20), 0, 2),
+      f20[11] * myHasBreakOrEclipse,
+      oppHasBigAttackReady,
+      myDanger,
+      // 42..47: Action readiness
+      clamp(myInstantReady / 4, 0, 1.5),
+      myHealReady,
+      myDefenseReady,
+      myDisruptReady,
+      myAttackReady,
+      oppLocked
+    ];
+  }
+
   function dot(a, b) {
     let sum = 0;
     for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
@@ -274,19 +531,28 @@ window.MYOCT_AI = (function () {
   }
 
   function valueOfState(sanState, playerIdx, weights = activeWeights) {
-    if (sanState.phase === "finished") {
-      return sanState.winner === playerIdx ? 1.0 : -1.0;
-    }
+    if (sanState.phase === "finished") return sanState.winner === playerIdx ? 1.0 : -1.0;
     const me = sanState.players[playerIdx];
     if (!me || me.hp <= 0) return -1.0;
     const phi = extractFeatures(sanState, playerIdx);
     return Math.tanh(dot(weights.featureWeights, phi));
   }
 
+  function mlpValueOfState(sanState, playerIdx, weights = activeWeights) {
+    if (sanState.phase === "finished") return sanState.winner === playerIdx ? 1.0 : -1.0;
+    const me = sanState.players[playerIdx];
+    if (!me || me.hp <= 0) return -1.0;
+    const x48 = extractFeatures48(sanState, playerIdx);
+    const mlp = weights.mlp || activeWeights.mlp;
+    const mlpOut = mlpForward(mlp, x48).out;
+    const linOut = Math.tanh(dot(weights.featureWeights, x48.slice(0, FEATURE_DIM)));
+    // Blend grows smoothly toward MLP as MLP trains
+    const mlpTrust = clamp(((mlp.mlpEpisodes || 0) + 15) / 120, 0.25, 0.85);
+    return mlpTrust * mlpOut + (1 - mlpTrust) * linOut;
+  }
+
   function evalHeuristic(sanState, playerIdx) {
-    if (sanState.phase === "finished") {
-      return sanState.winner === playerIdx ? 5.0 : -5.0;
-    }
+    if (sanState.phase === "finished") return sanState.winner === playerIdx ? 5.0 : -5.0;
     const me = sanState.players[playerIdx];
     if (!me || me.hp <= 0) return -5.0;
     const phi = extractFeatures(sanState, playerIdx);
@@ -300,7 +566,7 @@ window.MYOCT_AI = (function () {
       (sl) => sl.exiled && !(me.reloadedIds || []).includes(sl.skillId)
     );
     if (exiled.length === 0) return null;
-    const priority = ["076", "082", "057", "071", "092", "069", "049", "003", "065", "035"];
+    const priority = ["076", "082", "057", "071", "092", "069", "049", "003", "065", "035", "102"];
     exiled.sort((a, b) => {
       const ia = priority.indexOf(a.skillId);
       const ib = priority.indexOf(b.skillId);
@@ -314,11 +580,9 @@ window.MYOCT_AI = (function () {
     const livingOpps = sanState.players.filter((p) => p.index !== npcIdx && p.hp > 0);
     if (!me || me.hp <= 0 || livingOpps.length === 0) return [];
 
-    // Primary target (lowest effective HP) + all targets for offensive/obstruction actions
     const actions = [];
     const primaryTarget = livingOpps.slice().sort((a, b) => (a.hp + a.shield) - (b.hp + b.shield))[0].index;
 
-    // 1. Normal attack (per living opponent)
     const canNormal =
       me.blindTurns <= 0 &&
       me.coldSleepTurns <= 0 &&
@@ -329,19 +593,16 @@ window.MYOCT_AI = (function () {
       }
     }
 
-    // 2. Dragon Slayer Strike
     if (me.dragonSlayerActive && me.dragonSlayerStrikeReady) {
       for (const o of livingOpps) {
         actions.push({ type: "dragon_slayer_strike", targetIdx: o.index, skillId: "_dragon_strike" });
       }
     }
 
-    // 3. Archer Draw
     if (me.jobId === "archer" && !me.pendingArcherCharge && !me.activeArcherCharge) {
       actions.push({ type: "archer_draw", targetIdx: primaryTarget, skillId: "_archer_draw" });
     }
 
-    // 4. All usable skills (initial + drawn)
     const allSlots = [...(me.initialSlots || []), ...(me.drawnSlots || [])];
     for (const sl of allSlots) {
       if (!sl.skillId || sl.skillId === "???") continue;
@@ -371,16 +632,14 @@ window.MYOCT_AI = (function () {
       }
     }
 
-    // 5. Wait/Pass (always legal; useful for 096 Dragon Slayer or when silenced/cold-sleeping)
     actions.push({ type: "wait", targetIdx: primaryTarget, skillId: "_wait" });
     return actions;
   }
 
-  // --- Rollout & Lookahead Evaluation ---
+  // --- Simulation, Instant Chaining & 2-Ply Expectimax Counter-Play ---
 
   function makeSimState(sanState, npcIdx) {
     const sim = deepClone(sanState);
-    // Replace any hidden opponent slots ("???") with harmless dummy placeholders so engine never crashes
     for (const p of sim.players) {
       if (p.index !== npcIdx && p.drawnSlots) {
         p.drawnSlots = p.drawnSlots.filter((sl) => sl.skillId && sl.skillId !== "???");
@@ -393,7 +652,58 @@ window.MYOCT_AI = (function () {
     return sim;
   }
 
-  function evaluateActionOnce(sanState, npcIdx, action, mode, weights, chainDepth) {
+  function evaluateOpponentCounter(simAfterMyTurn, myIdx, weights) {
+    if (simAfterMyTurn.phase === "finished") {
+      return simAfterMyTurn.winner === myIdx ? 5.0 : -5.0;
+    }
+    const oppIdx = simAfterMyTurn.activePlayer;
+    if (oppIdx === myIdx) {
+      return 0.72 * mlpValueOfState(simAfterMyTurn, myIdx, weights) + 0.28 * evalHeuristic(simAfterMyTurn, myIdx);
+    }
+
+    const opp = simAfterMyTurn.players[oppIdx];
+    if (!opp || opp.hp <= 0) {
+      return 0.72 * mlpValueOfState(simAfterMyTurn, myIdx, weights) + 0.28 * evalHeuristic(simAfterMyTurn, myIdx);
+    }
+
+    // Enumerate opponent's visible replies (cap to 6 strongest for speed)
+    const oppActions = enumerateActions(simAfterMyTurn, oppIdx).filter((a) => a.type !== "wait");
+    if (oppActions.length === 0) {
+      const simPass = deepClone(simAfterMyTurn);
+      ENG.performAction(simPass, oppIdx, { type: "wait", targetIdx: myIdx, rpText: "" });
+      return 0.72 * mlpValueOfState(simPass, myIdx, weights) + 0.28 * evalHeuristic(simPass, myIdx);
+    }
+
+    // Prioritize attacks & revealed skills targeting myIdx
+    const ordered = oppActions.slice().sort((a, b) => {
+      const sa = (a.targetIdx === myIdx ? 2 : 0) + (a.type === "skill" ? 1 : 0);
+      const sb = (b.targetIdx === myIdx ? 2 : 0) + (b.type === "skill" ? 1 : 0);
+      return sb - sa;
+    }).slice(0, 6);
+
+    const replyScores = [];
+    for (const oa of ordered) {
+      const sim2 = deepClone(simAfterMyTurn);
+      const res = ENG.performAction(sim2, oppIdx, { ...oa, rpText: "" });
+      if (!res || !res.ok) continue;
+      if (sim2.phase === "finished") {
+        replyScores.push(sim2.winner === myIdx ? 5.0 : -5.0);
+      } else {
+        const sc = 0.72 * mlpValueOfState(sim2, myIdx, weights) + 0.28 * evalHeuristic(sim2, myIdx);
+        replyScores.push(sc);
+      }
+    }
+
+    if (replyScores.length === 0) {
+      return 0.72 * mlpValueOfState(simAfterMyTurn, myIdx, weights) + 0.28 * evalHeuristic(simAfterMyTurn, myIdx);
+    }
+    replyScores.sort((a, b) => a - b); // ascending: index 0 is worst case for myIdx
+    const worst = replyScores[0];
+    const top2Avg = replyScores.length >= 2 ? (replyScores[0] + replyScores[1]) * 0.5 : worst;
+    return 0.65 * worst + 0.35 * top2Avg;
+  }
+
+  function evaluateActionOnce(sanState, npcIdx, action, mode, weights, chainDepth, useCounterPly) {
     const sim = makeSimState(sanState, npcIdx);
     const res = ENG.performAction(sim, npcIdx, { ...action, rpText: "" });
     if (!res || !res.ok) return -9.0;
@@ -402,32 +712,38 @@ window.MYOCT_AI = (function () {
       return sim.winner === npcIdx ? 5.0 : -5.0;
     }
 
-    // If this was an ［即効］ skill and it's STILL our turn, look 1 step further!
+    // ［即効］ skill chain lookahead
     if (sim.activePlayer === npcIdx && chainDepth > 0 && sim.players[npcIdx].hp > 0) {
       const followUps = enumerateActions(sim, npcIdx).filter((a) => a.type !== "wait");
       let bestFollow = -9.0;
-      const maxCheck = Math.min(followUps.length, 8);
+      const maxCheck = Math.min(followUps.length, mode === "apex" ? 6 : 8);
       for (let i = 0; i < maxCheck; i++) {
-        const sc = evaluateActionOnce(sim, npcIdx, followUps[i], mode, weights, chainDepth - 1);
+        const sc = evaluateActionOnce(sim, npcIdx, followUps[i], mode, weights, chainDepth - 1, useCounterPly);
         if (sc > bestFollow) bestFollow = sc;
       }
-      if (bestFollow > -8.0) return bestFollow + 0.08; // slight bonus for productive instant chain
+      if (bestFollow > -8.0) return bestFollow + 0.06;
+    }
+
+    if (mode === "apex") {
+      const baseEval = useCounterPly
+        ? evaluateOpponentCounter(sim, npcIdx, weights)
+        : (0.72 * mlpValueOfState(sim, npcIdx, weights) + 0.28 * evalHeuristic(sim, npcIdx));
+      return baseEval + (action.type === "wait" ? -0.2 : 0);
     }
 
     const v = valueOfState(sim, npcIdx, weights);
     const h = evalHeuristic(sim, npcIdx);
     const bias = (weights.skillBias && weights.skillBias[action.skillId]) ? weights.skillBias[action.skillId] : 0;
-
     if (mode === "normal") {
       return h + (action.type === "wait" ? -0.25 : 0);
     }
     return 0.65 * v + 0.35 * h + 0.14 * bias + (action.type === "wait" ? -0.22 : 0);
   }
 
-  function scoreAction(sanState, npcIdx, action, mode, weights, samples = 2, chainDepth = 1) {
+  function scoreAction(sanState, npcIdx, action, mode, weights, samples = 2, chainDepth = 1, useCounterPly = false) {
     let total = 0;
     for (let s = 0; s < samples; s++) {
-      total += evaluateActionOnce(sanState, npcIdx, action, mode, weights, chainDepth);
+      total += evaluateActionOnce(sanState, npcIdx, action, mode, weights, chainDepth, useCounterPly);
     }
     return total / samples;
   }
@@ -435,18 +751,10 @@ window.MYOCT_AI = (function () {
   function buildRpText(action, sanState, npcIdx) {
     const me = sanState.players[npcIdx];
     const opp = sanState.players[action.targetIdx] || sanState.players.find((p) => p.index !== npcIdx);
-    if (action.type === "normal_attack") {
-      return `${opp ? opp.name + "へ" : ""}通常攻撃を仕掛けた！`;
-    }
-    if (action.type === "dragon_slayer_strike") {
-      return `🐉 龍殺しの一撃を放つ！`;
-    }
-    if (action.type === "archer_draw") {
-      return `🏹 静かに弦を引き絞った…`;
-    }
-    if (action.type === "wait") {
-      return me && me.dragonSlayerActive ? `🐉 龍殺しの構えで様子を見た…` : `状況を窺っている…`;
-    }
+    if (action.type === "normal_attack") return `${opp ? opp.name + "へ" : ""}通常攻撃を仕掛けた！`;
+    if (action.type === "dragon_slayer_strike") return `🐉 龍殺しの一撃を放つ！`;
+    if (action.type === "archer_draw") return `🏹 静かに弦を引き絞った…`;
+    if (action.type === "wait") return me && me.dragonSlayerActive ? `🐉 龍殺しの構えで様子を見た…` : `状況を窺っている…`;
     const def = DATA.getSkill(action.skillId);
     return def ? `「${def.name}」を発動！` : `スキルを発動！`;
   }
@@ -458,52 +766,71 @@ window.MYOCT_AI = (function () {
     episodeBuiltDecks = {};
   }
 
-  function chooseAction(fullState, npcIdx, difficulty = "rl", opts = {}) {
+  function chooseAction(fullState, npcIdx, difficulty = "apex", opts = {}) {
     const sanState = ENG.getSanitizedState(fullState, npcIdx);
     const actions = enumerateActions(sanState, npcIdx);
-    if (actions.length === 0) {
-      return { type: "wait", targetIdx: 0, rpText: "行動不能…" };
-    }
-    if (actions.length === 1) {
-      return { ...actions[0], rpText: buildRpText(actions[0], sanState, npcIdx) };
-    }
+    if (actions.length === 0) return { type: "wait", targetIdx: 0, rpText: "行動不能…" };
+    if (actions.length === 1) return { ...actions[0], rpText: buildRpText(actions[0], sanState, npcIdx) };
 
     const weights = opts.weights || activeWeights;
     const epsilon = typeof opts.epsilon === "number" ? opts.epsilon : 0;
-
     let chosen = actions[0];
 
     if (difficulty === "easy") {
-      // Easy: avoid pass unless only option, lightly favor heal when low HP, otherwise random with tiny heuristic nudge
       const nonPass = actions.filter((a) => a.type !== "wait");
       const pool = nonPass.length > 0 ? nonPass : actions;
       const me = sanState.players[npcIdx];
       if (me && me.hp < me.maxHp * 0.45 && Math.random() < 0.65) {
         const healAct = pool.find((a) => ["init_sacred_prayer", "056", "069", "082", "095", "044"].includes(a.skillId));
-        if (healAct) chosen = healAct;
-        else chosen = pool[Math.floor(Math.random() * pool.length)];
+        chosen = healAct || pool[Math.floor(Math.random() * pool.length)];
       } else if (Math.random() < 0.45) {
         chosen = pool[Math.floor(Math.random() * pool.length)];
       } else {
-        // Pick best of 3 random candidates
-        const sample = [];
-        for (let i = 0; i < Math.min(3, pool.length); i++) {
-          sample.push(pool[Math.floor(Math.random() * pool.length)]);
-        }
         let bestS = -999;
-        for (const a of sample) {
-          const sc = scoreAction(sanState, npcIdx, a, "normal", weights, 1, 0);
+        for (let i = 0; i < Math.min(3, pool.length); i++) {
+          const a = pool[Math.floor(Math.random() * pool.length)];
+          const sc = scoreAction(sanState, npcIdx, a, "normal", weights, 1, 0, false);
           if (sc > bestS) { bestS = sc; chosen = a; }
         }
       }
     } else if (difficulty === "normal") {
       let bestS = -999;
       for (const a of actions) {
-        const sc = scoreAction(sanState, npcIdx, a, "normal", weights, 2, 1) + (Math.random() - 0.5) * 0.04;
+        const sc = scoreAction(sanState, npcIdx, a, "normal", weights, 2, 1, false) + (Math.random() - 0.5) * 0.04;
         if (sc > bestS) { bestS = sc; chosen = a; }
       }
+    } else if (difficulty === "apex") {
+      if (epsilon > 0 && Math.random() < epsilon) {
+        const nonPass = actions.filter((a) => a.type !== "wait");
+        const pool = nonPass.length > 0 ? nonPass : actions;
+        chosen = pool[Math.floor(Math.random() * pool.length)];
+      } else {
+        // Two-stage search: fast 1-ply pre-filter, then 2-ply Expectimax counter-play on top 6 candidates!
+        const scored = actions.map((a) => ({
+          a,
+          quick: scoreAction(sanState, npcIdx, a, "apex", weights, 1, 1, false)
+        }));
+        scored.sort((x, y) => y.quick - x.quick);
+        const topK = scored.slice(0, opts.fastTrain ? 4 : 6);
+        const samples = opts.fastTrain ? 1 : 2;
+        const useCounter = !opts.fastTrain || Math.random() < 0.35;
+        let bestS = -999;
+        for (const item of topK) {
+          const sc = scoreAction(sanState, npcIdx, item.a, "apex", weights, samples, opts.fastTrain ? 1 : 2, useCounter) + (Math.random() - 0.5) * 0.01;
+          if (sc > bestS) { bestS = sc; chosen = item.a; }
+        }
+      }
+
+      if (!opts.skipTrace) {
+        if (!episodeTraces[npcIdx]) episodeTraces[npcIdx] = [];
+        episodeTraces[npcIdx].push({
+          phi20: extractFeatures(sanState, npcIdx),
+          phi48: extractFeatures48(sanState, npcIdx),
+          skillId: chosen.skillId || "_other"
+        });
+      }
     } else {
-      // RL-Hybrid (Upper tier)
+      // Standard Linear RL
       if (epsilon > 0 && Math.random() < epsilon) {
         const nonPass = actions.filter((a) => a.type !== "wait");
         const pool = nonPass.length > 0 ? nonPass : actions;
@@ -513,7 +840,7 @@ window.MYOCT_AI = (function () {
         const depth = opts.fastTrain ? 1 : 2;
         let bestS = -999;
         for (const a of actions) {
-          const sc = scoreAction(sanState, npcIdx, a, "rl", weights, samples, depth) + (Math.random() - 0.5) * 0.015;
+          const sc = scoreAction(sanState, npcIdx, a, "rl", weights, samples, depth, false) + (Math.random() - 0.5) * 0.015;
           if (sc > bestS) { bestS = sc; chosen = a; }
         }
       }
@@ -521,7 +848,8 @@ window.MYOCT_AI = (function () {
       if (!opts.skipTrace) {
         if (!episodeTraces[npcIdx]) episodeTraces[npcIdx] = [];
         episodeTraces[npcIdx].push({
-          phi: extractFeatures(sanState, npcIdx),
+          phi20: extractFeatures(sanState, npcIdx),
+          phi48: extractFeatures48(sanState, npcIdx),
           skillId: chosen.skillId || "_other"
         });
       }
@@ -530,26 +858,34 @@ window.MYOCT_AI = (function () {
     return { ...chosen, rpText: buildRpText(chosen, sanState, npcIdx) };
   }
 
-  // --- Online TD(lambda) Learning ---
+  // --- Online TD(lambda) Learning (Linear + 5,249-param MLP Backprop) ---
 
-  function updateWeightsFromTrace(weights, trace, finalReward, lr = 0.015) {
+  function updateWeightsFromTrace(weights, trace, finalReward, lrLin = 0.014, lrMlp = 0.004) {
     if (!trace || trace.length === 0) return;
     const gamma = 0.96;
     let G = finalReward;
 
     for (let t = trace.length - 1; t >= 0; t--) {
-      const { phi, skillId } = trace[t];
-      const v = Math.tanh(dot(weights.featureWeights, phi));
-      const delta = G - v;
-      const gradScale = lr * delta * (1 - v * v);
-      for (let i = 0; i < FEATURE_DIM; i++) {
-        weights.featureWeights[i] = clamp(weights.featureWeights[i] + gradScale * phi[i], -3.0, 3.0);
+      const { phi20, phi48, skillId } = trace[t];
+      if (phi20) {
+        const v = Math.tanh(dot(weights.featureWeights, phi20));
+        const delta = G - v;
+        const gradScale = lrLin * delta * (1 - v * v);
+        for (let i = 0; i < FEATURE_DIM; i++) {
+          weights.featureWeights[i] = clamp(weights.featureWeights[i] + gradScale * phi20[i], -3.0, 3.0);
+        }
+        if (skillId && skillId !== "_wait" && skillId !== "_other") {
+          const cur = weights.skillBias[skillId] || 0;
+          weights.skillBias[skillId] = clamp(cur + 0.018 * delta, -1.5, 1.5);
+        }
       }
-      if (skillId && skillId !== "_wait" && skillId !== "_other") {
-        const cur = weights.skillBias[skillId] || 0;
-        weights.skillBias[skillId] = clamp(cur + 0.02 * delta, -1.5, 1.5);
+      if (phi48 && isValidMlp(weights.mlp)) {
+        mlpBackprop(weights.mlp, phi48, G, lrMlp);
       }
       G = gamma * G;
+    }
+    if (isValidMlp(weights.mlp)) {
+      weights.mlp.mlpEpisodes = (weights.mlp.mlpEpisodes || 0) + 1;
     }
   }
 
@@ -559,12 +895,11 @@ window.MYOCT_AI = (function () {
       const trace = episodeTraces[idx];
       const won = winnerIdx === idx;
       if (trace && trace.length > 0) {
-        updateWeightsFromTrace(activeWeights, trace, won ? 1.0 : -1.0, 0.016);
+        updateWeightsFromTrace(activeWeights, trace, won ? 1.0 : -1.0, 0.015, 0.0045);
         onlineStats.onlineGames += 1;
         if (won) onlineStats.onlineWins += 1;
         updated = true;
       }
-      // Evolve deck-building weights (jobBias + deck skillBias) when NPC used AI Auto-Build
       const built = episodeBuiltDecks[idx];
       if (built) {
         const delta = won ? 0.045 : -0.03;
@@ -583,7 +918,7 @@ window.MYOCT_AI = (function () {
     return getStats();
   }
 
-  // --- RL Original Deck Builder (Synergy Packages + Learned Softmax Evolution) ---
+  // --- RL Original Deck Builder ---
 
   const SYNERGY_PACKAGES = [
     { name: "クリムゾンウェーブ", jobs: ["sword_saint", "priest", "gunman", "warrior"], cards: ["073", "100", "035"] },
@@ -613,19 +948,17 @@ window.MYOCT_AI = (function () {
     return items[items.length - 1];
   }
 
-  function buildRlDeck(slotCount = 5, difficulty = "rl") {
+  function buildRlDeck(slotCount = 5, difficulty = "apex") {
     const normalJobs = DATA.JOBS.filter((j) => !j.verifyOnly);
     const temp = difficulty === "easy" ? 1.2 : difficulty === "normal" ? 0.65 : 0.4;
 
-    // 1. Pick Job via learned jobBias
     const jobPrior = { priest: 0.35, sword_saint: 0.32, warrior: 0.3, gunman: 0.28, summoner: 0.22, fighter: 0.22, assassin: 0.2 };
     const pickedJob = softmaxPick(
       normalJobs,
-      (j) => (jobPrior[j.id] || 0.1) + (activeWeights.jobBias[j.id] || 0),
+      (j) => (jobPrior[j.id] || 0.1) + (activeWeights.jobBias[j.id] || 0) * 0.5,
       temp
     );
 
-    // 2. Pick 1-2 compatible Synergy Packages weighted by learned skillBias
     const chosen = new Set();
     const pkgPool = SYNERGY_PACKAGES.slice();
     const numPkgs = slotCount >= 10 ? 2 : 1;
@@ -634,7 +967,7 @@ window.MYOCT_AI = (function () {
         pkgPool,
         (pk) => {
           const jobFit = pk.jobs.includes(pickedJob.id) ? 0.65 : 0.0;
-          const cardAvg = pk.cards.reduce((acc, id) => acc + (activeWeights.skillBias[id] || 0), 0) / pk.cards.length;
+          const cardAvg = pk.cards.reduce((acc, id) => acc + (activeWeights.skillBias[id] || 0) * 0.4, 0) / pk.cards.length;
           return jobFit + cardAvg;
         },
         temp
@@ -646,13 +979,12 @@ window.MYOCT_AI = (function () {
       pkgPool.splice(pkgPool.indexOf(pkg), 1);
     }
 
-    // 3. Fill remaining slots with high-value skills via learned skillBias + role diversity
     const allEligible = DATA.NUMBERED_SKILLS.filter((s) => s.id !== "064" && !chosen.has(s.id));
-    const stapleBonus = new Set(["035", "091", "015", "092", "022", "056", "075", "095", "073", "100", "031", "032", "076", "096", "071", "082", "001"]);
+    const stapleBonus = new Set(["035", "091", "015", "092", "022", "056", "075", "095", "073", "100", "031", "032", "076", "096", "071", "082", "001", "099", "102"]);
     while (chosen.size < slotCount && allEligible.length > 0) {
       const picked = softmaxPick(
         allEligible,
-        (s) => (activeWeights.skillBias[s.id] || 0) + (stapleBonus.has(s.id) ? 0.35 : 0),
+        (s) => (activeWeights.skillBias[s.id] || 0) * 0.5 + (stapleBonus.has(s.id) ? 0.4 : 0),
         temp
       );
       if (!picked) break;
@@ -661,11 +993,7 @@ window.MYOCT_AI = (function () {
       if (idx >= 0) allEligible.splice(idx, 1);
     }
 
-    return {
-      jobId: pickedJob.id,
-      jobName: pickedJob.name,
-      skills: [...chosen]
-    };
+    return { jobId: pickedJob.id, jobName: pickedJob.name, skills: [...chosen] };
   }
 
   // --- Setup / Draft / Mulligan Automation ---
@@ -673,12 +1001,11 @@ window.MYOCT_AI = (function () {
   function autoSetupNpc(state, npcIdx, opts = {}) {
     const p = state.players[npcIdx];
     if (!p) return;
-    const difficulty = opts.difficulty || "rl";
-    const presetId = opts.presetId || "random";
+    const difficulty = opts.difficulty || "apex";
+    const presetId = opts.presetId || "ai_auto";
     const isLawless = !!state.settings.lawlessMode;
     const isFree = !!state.settings.freeDeckMode;
     const isDraft = !!state.settings.draftBattleMode;
-
     const normalJobs = DATA.JOBS.filter((j) => !j.verifyOnly);
 
     if (isFree || isLawless) {
@@ -691,13 +1018,8 @@ window.MYOCT_AI = (function () {
         return;
       }
       const pool = getNpcDecks(isLawless ? "lawless" : "free");
-      let deck = null;
-      if (presetId && presetId !== "random") {
-        deck = pool.find((d) => d.id === presetId) || null;
-      }
-      if (!deck && pool.length > 0) {
-        deck = pool[Math.floor(Math.random() * pool.length)];
-      }
+      let deck = (presetId && presetId !== "random") ? (pool.find((d) => d.id === presetId) || null) : null;
+      if (!deck && pool.length > 0) deck = pool[Math.floor(Math.random() * pool.length)];
       if (deck) {
         ENG.selectJob(state, npcIdx, deck.jobId);
         ENG.setDraftSkills(state, npcIdx, deck.skills);
@@ -706,58 +1028,57 @@ window.MYOCT_AI = (function () {
       }
     }
 
-    // Normal or Draft mode: pick job
     const job = normalJobs[Math.floor(Math.random() * normalJobs.length)];
     ENG.selectJob(state, npcIdx, job.id);
 
-    // Smart mulligan for Normal mode (normal / rl)
     if (!isDraft && !isFree && !isLawless && difficulty !== "easy" && p.mulligansLeft > 0) {
       const weakIds = new Set(["006", "028", "050", "054", "066", "004"]);
       const rerollIdx = [];
       p.drawnSlots.forEach((sl, idx) => {
         const bias = activeWeights.skillBias[sl.skillId] || 0;
-        if (weakIds.has(sl.skillId) || bias < -0.25) rerollIdx.push(idx);
+        if (weakIds.has(sl.skillId) || bias < -0.5) rerollIdx.push(idx);
       });
-      if (rerollIdx.length > 0) {
-        ENG.mulliganSkills(state, npcIdx, rerollIdx);
-      }
+      if (rerollIdx.length > 0) ENG.mulliganSkills(state, npcIdx, rerollIdx);
     }
 
-    if (!isDraft) {
-      ENG.setPlayerReady(state, npcIdx, true, opts.npcName || p.name);
-    }
+    if (!isDraft) ENG.setPlayerReady(state, npcIdx, true, opts.npcName || p.name);
   }
 
-  function chooseDraftPick(state, npcIdx, difficulty = "rl") {
+  function chooseDraftPick(state, npcIdx, difficulty = "apex") {
     const avail = (state.draftPool || []).filter((c) => c.pickedBy === null);
     if (avail.length === 0) return null;
-    if (difficulty === "easy") {
-      return avail[Math.floor(Math.random() * avail.length)].skillId;
-    }
-    const tierS = new Set(["073", "091", "076", "015", "092", "035", "100", "079", "056", "022", "082", "001", "071", "099", "096", "075", "031", "032", "069", "095"]);
+    if (difficulty === "easy") return avail[Math.floor(Math.random() * avail.length)].skillId;
+    const tierS = new Set(["073", "091", "076", "015", "092", "035", "100", "079", "056", "022", "082", "001", "071", "099", "096", "075", "031", "032", "069", "095", "102"]);
     let best = avail[0].skillId;
     let bestScore = -999;
     for (const c of avail) {
-      let sc = (activeWeights.skillBias[c.skillId] || 0) * 1.5;
-      if (tierS.has(c.skillId)) sc += 0.8;
-      sc += Math.random() * 0.25;
+      let sc = (activeWeights.skillBias[c.skillId] || 0) * 0.9;
+      if (tierS.has(c.skillId)) sc += 0.85;
+      sc += Math.random() * 0.2;
       if (sc > bestScore) { bestScore = sc; best = c.skillId; }
     }
     return best;
   }
 
-  // --- Headless Self-Play Trainer (used for pre-training ai_weights.json & in-browser +100 training) ---
+  // --- Pillar 3: League Self-Play Trainer (Latest MLP vs Snapshot Pool vs Preset Boss Decks) ---
 
-  function runSingleSelfPlayGame(w, eps, usePresetsRatio, freeDecks, normalJobs) {
-    const rMode = Math.random();
-    const usePresets = freeDecks.length >= 2 && rMode < usePresetsRatio;
-    const useAiBuild = !usePresets && rMode < usePresetsRatio + 0.25;
+  function runSingleLeagueGame(w, snapshotPool, eps, freeDecks, normalJobs) {
+    const matchupRoll = Math.random();
+    // 50% Latest Apex vs Latest Apex, 25% vs Past Snapshot, 25% vs Heuristic Boss
+    const oppType = matchupRoll < 0.5 ? "self" : (matchupRoll < 0.75 && snapshotPool.length > 0) ? "snapshot" : "heuristic";
+    const oppWeights = oppType === "snapshot" ? snapshotPool[Math.floor(Math.random() * snapshotPool.length)] : w;
+    const oppDiff = oppType === "heuristic" ? "normal" : "apex";
+
+    const modeRoll = Math.random();
+    const usePresets = freeDecks.length >= 2 && modeRoll < 0.55;
+    const useAiBuild = !usePresets && modeRoll < 0.8;
+
     const st = ENG.createGameState({
       hideSecretInfo: true,
       freeDeckMode: usePresets || useAiBuild,
       playerCount: 2,
-      p0Name: "RL-A",
-      p1Name: "RL-B"
+      p0Name: "Apex-Main",
+      p1Name: `League-${oppType}`
     });
 
     const builtJobs = [null, null];
@@ -770,7 +1091,7 @@ window.MYOCT_AI = (function () {
         builtJobs[i] = d.jobId;
         builtSkills[i] = d.skills;
       } else if (useAiBuild) {
-        const b = buildRlDeck(5, "rl");
+        const b = buildRlDeck(5, "apex");
         ENG.selectJob(st, i, b.jobId);
         ENG.setDraftSkills(st, i, b.skills);
         builtJobs[i] = b.jobId;
@@ -788,8 +1109,18 @@ window.MYOCT_AI = (function () {
     while (st.phase === "battle" && steps < 85) {
       const actorIdx = st.activePlayer;
       const san = ENG.getSanitizedState(st, actorIdx);
-      const act = chooseAction(st, actorIdx, "rl", { weights: w, epsilon: eps, fastTrain: true, skipTrace: true });
-      traces[actorIdx].push({ phi: extractFeatures(san, actorIdx), skillId: act.skillId || "_other" });
+      const isMain = actorIdx === 0;
+      const act = chooseAction(st, actorIdx, isMain ? "apex" : oppDiff, {
+        weights: isMain ? w : oppWeights,
+        epsilon: isMain ? eps : (oppType === "self" ? eps : 0.05),
+        fastTrain: true,
+        skipTrace: true
+      });
+      traces[actorIdx].push({
+        phi20: extractFeatures(san, actorIdx),
+        phi48: extractFeatures48(san, actorIdx),
+        skillId: act.skillId || "_other"
+      });
       const res = ENG.performAction(st, actorIdx, act);
       if (!res || !res.ok) {
         ENG.performAction(st, actorIdx, { type: "wait", targetIdx: 1 - actorIdx, rpText: "" });
@@ -798,15 +1129,15 @@ window.MYOCT_AI = (function () {
     }
 
     if (st.phase === "finished" && (st.winner === 0 || st.winner === 1)) {
-      updateWeightsFromTrace(w, traces[0], st.winner === 0 ? 1.0 : -1.0, 0.012);
-      updateWeightsFromTrace(w, traces[1], st.winner === 1 ? 1.0 : -1.0, 0.012);
+      updateWeightsFromTrace(w, traces[0], st.winner === 0 ? 1.0 : -1.0, 0.01, 0.0035);
+      if (oppType === "self") {
+        updateWeightsFromTrace(w, traces[1], st.winner === 1 ? 1.0 : -1.0, 0.01, 0.0035);
+      }
       for (let i = 0; i < 2; i++) {
-        const delta = st.winner === i ? 0.025 : -0.02;
-        if (builtJobs[i]) {
-          w.jobBias[builtJobs[i]] = clamp((w.jobBias[builtJobs[i]] || 0) + delta, -1.2, 1.2);
-        }
+        const delta = st.winner === i ? 0.02 : -0.015;
+        if (builtJobs[i]) w.jobBias[builtJobs[i]] = clamp((w.jobBias[builtJobs[i]] || 0) + delta, -1.2, 1.2);
         for (const sid of builtSkills[i]) {
-          w.skillBias[sid] = clamp((w.skillBias[sid] || 0) + delta * 0.5, -1.5, 1.5);
+          w.skillBias[sid] = clamp((w.skillBias[sid] || 0) + delta * 0.4, -1.5, 1.5);
         }
       }
     }
@@ -815,46 +1146,47 @@ window.MYOCT_AI = (function () {
 
   function roundWeights(w) {
     w.featureWeights = w.featureWeights.map((x) => Math.round(x * 10000) / 10000);
-    for (const k of Object.keys(w.skillBias)) {
+    for (const k of Object.keys(w.skillBias || {})) {
       w.skillBias[k] = Math.round(w.skillBias[k] * 10000) / 10000;
     }
     for (const k of Object.keys(w.jobBias || {})) {
       w.jobBias[k] = Math.round(w.jobBias[k] * 10000) / 10000;
     }
+    w.mlp = roundMlp(w.mlp);
     return w;
-  }
-
-  function trainSelfPlay(numGames = 300, usePresetsRatio = 0.5) {
-    const w = {
-      version: 1,
-      trainedEpisodes: baseWeights.trainedEpisodes,
-      featureWeights: [...baseWeights.featureWeights],
-      skillBias: { ...baseWeights.skillBias },
-      jobBias: { ...(baseWeights.jobBias || {}) }
-    };
-    const freeDecks = getNpcDecks("free");
-    const normalJobs = DATA.JOBS.filter((j) => !j.verifyOnly);
-
-    for (let g = 0; g < numGames; g++) {
-      const eps = Math.max(0.08, 0.30 * (1 - g / numGames));
-      runSingleSelfPlayGame(w, eps, usePresetsRatio, freeDecks, normalJobs);
-    }
-    return roundWeights(w);
   }
 
   function trainSelfPlayAsync(numGames = 100, onProgress = null) {
     return new Promise((resolve) => {
       const freeDecks = getNpcDecks("free");
       const normalJobs = DATA.JOBS.filter((j) => !j.verifyOnly);
+      const snapshotPool = [
+        {
+          featureWeights: [...activeWeights.featureWeights],
+          skillBias: { ...activeWeights.skillBias },
+          jobBias: { ...activeWeights.jobBias },
+          mlp: cloneMlp(activeWeights.mlp)
+        }
+      ];
       let done = 0;
-      const chunk = 4;
+      const chunk = 3;
 
       function step() {
         const end = Math.min(numGames, done + chunk);
         for (; done < end; done++) {
-          const eps = Math.max(0.08, 0.25 * (1 - done / numGames));
-          runSingleSelfPlayGame(activeWeights, eps, 0.45, freeDecks, normalJobs);
+          const eps = Math.max(0.06, 0.25 * (1 - done / numGames));
+          runSingleLeagueGame(activeWeights, snapshotPool, eps, freeDecks, normalJobs);
           onlineStats.onlineGames += 1;
+          onlineStats.leagueGames += 1;
+          if (done > 0 && done % 25 === 0) {
+            snapshotPool.push({
+              featureWeights: [...activeWeights.featureWeights],
+              skillBias: { ...activeWeights.skillBias },
+              jobBias: { ...activeWeights.jobBias },
+              mlp: cloneMlp(activeWeights.mlp)
+            });
+            if (snapshotPool.length > 5) snapshotPool.shift();
+          }
         }
         if (onProgress) onProgress(done, numGames);
         if (done < numGames) {
@@ -871,11 +1203,12 @@ window.MYOCT_AI = (function () {
 
   function exportWeights() {
     const out = {
-      version: activeWeights.version || 1,
+      version: 2,
       trainedEpisodes: Math.max(activeWeights.trainedEpisodes || 0, (baseWeights.trainedEpisodes || 0) + (onlineStats.onlineGames || 0)),
       featureWeights: activeWeights.featureWeights.map((x) => Math.round(x * 10000) / 10000),
       skillBias: {},
-      jobBias: {}
+      jobBias: {},
+      mlp: roundMlp(activeWeights.mlp)
     };
     for (const k of Object.keys(activeWeights.skillBias || {})) {
       out.skillBias[k] = Math.round(activeWeights.skillBias[k] * 10000) / 10000;
@@ -887,24 +1220,24 @@ window.MYOCT_AI = (function () {
   }
 
   function importWeights(obj) {
-    if (!obj || !Array.isArray(obj.featureWeights) || obj.featureWeights.length !== FEATURE_DIM) {
-      return false;
-    }
+    if (!obj || !Array.isArray(obj.featureWeights) || obj.featureWeights.length !== FEATURE_DIM) return false;
     activeWeights = {
-      version: obj.version || 1,
+      version: obj.version || 2,
       trainedEpisodes: Number(obj.trainedEpisodes) || 0,
       featureWeights: obj.featureWeights.map(Number),
       skillBias: { ...(obj.skillBias || {}) },
-      jobBias: { ...(obj.jobBias || {}) }
+      jobBias: { ...(obj.jobBias || {}) },
+      mlp: isValidMlp(obj.mlp) ? cloneMlp(obj.mlp) : createFreshMlp()
     };
     baseWeights = {
       version: activeWeights.version,
       trainedEpisodes: activeWeights.trainedEpisodes,
       featureWeights: [...activeWeights.featureWeights],
       skillBias: { ...activeWeights.skillBias },
-      jobBias: { ...activeWeights.jobBias }
+      jobBias: { ...activeWeights.jobBias },
+      mlp: cloneMlp(activeWeights.mlp)
     };
-    onlineStats = { onlineGames: 0, onlineWins: 0 };
+    onlineStats = { onlineGames: 0, onlineWins: 0, leagueGames: 0 };
     saveOnlineOverlay();
     return true;
   }
@@ -922,7 +1255,6 @@ window.MYOCT_AI = (function () {
     autoSetupNpc,
     buildRlDeck,
     chooseDraftPick,
-    trainSelfPlay,
     trainSelfPlayAsync
   };
 })();

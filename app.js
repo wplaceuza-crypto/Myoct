@@ -121,7 +121,7 @@
     if (!el || !AI) return;
     const st = AI.getStats();
     const wr = st.onlineGames > 0 ? Math.round((st.onlineWins / st.onlineGames) * 100) + "%" : "--%";
-    el.textContent = `🧠 RL学習状況：事前学習 ${st.baseTrainedEpisodes}戦 ＋ 追加学習 ${st.onlineGames}戦（NPC勝率 ${wr}）`;
+    el.textContent = `🧠 NN(${st.mlpParamCount}パラ / ${st.mlpEpisodes}回更新)｜事前 ${st.baseTrainedEpisodes}戦 ＋ 追加 ${st.onlineGames}戦（勝率 ${wr}）`;
   }
 
   function refreshNpcDeckSelectors() {
@@ -163,7 +163,7 @@
     if (!npcConfig.enabled || !hostAuthState || !AI) return;
 
     if (hostAuthState.phase === "finished") {
-      if (!npcMatchRecorded && npcConfig.difficulty === "rl") {
+      if (!npcMatchRecorded && (npcConfig.difficulty === "rl" || npcConfig.difficulty === "apex")) {
         npcMatchRecorded = true;
         AI.recordMatchOutcome(hostAuthState.winner, npcConfig.npcIndices);
         updateNpcRlStatsUi();
@@ -1612,8 +1612,8 @@
       const isDraft = lobbyMode === "draft";
       const isVerify = lobbyMode === "verify";
       const pc = isLawless ? 3 : lobbyPlayerCount;
-      const diff = $("select-npc-difficulty").value || "rl";
-      const diffLabel = diff === "easy" ? "初級" : diff === "normal" ? "中級" : "強化学習RL";
+      const diff = $("select-npc-difficulty").value || "apex";
+      const diffLabel = diff === "easy" ? "初級" : diff === "normal" ? "中級" : diff === "apex" ? "最強NN" : "上級RL";
       const myName = ($("input-player-name").value || "").trim() || "決闘者";
 
       sessionMode = "local";
@@ -1660,14 +1660,14 @@
       const btn = $("btn-npc-rl-train");
       const statsEl = $("npc-rl-stats-text");
       btn.disabled = true;
-      btn.textContent = "⚡ 自己対戦学習中...";
+      btn.textContent = "⚡ リーグ自己対戦中...";
       try {
         await AI.trainSelfPlayAsync(100, (done, total) => {
-          statsEl.textContent = `⚡ 上級RL 自己対戦で事前学習中... ${done} / ${total}戦`;
+          statsEl.textContent = `⚡ リーグ自己対戦でNN(5,249パラ)学習中... ${done} / ${total}戦`;
         });
       } finally {
         btn.disabled = false;
-        btn.textContent = "⚡ 自己対戦で事前学習 (+100戦)";
+        btn.textContent = "⚡ リーグ自己対戦学習 (+100戦)";
         updateNpcRlStatsUi();
       }
     });
