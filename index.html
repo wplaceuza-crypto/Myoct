@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261207h" />
+  <link rel="stylesheet" href="style.css?v=20261207i" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -125,7 +125,7 @@
                   <option value="easy">🟢 初級（ルーキー）</option>
                   <option value="normal">🟡 中級（タクティシャン）</option>
                   <option value="rl">🔴 上級（線形RL）</option>
-                  <option value="apex" selected>🟣 最強（NN 5,249パラ＋2手先読み）</option>
+                  <option value="apex" selected>🟣 最上級（NN 5,249パラ＋2手先読み）</option>
                 </select>
               </div>
               <div id="npc1-deck-wrap" class="npc-ctrl-item hidden">
@@ -137,6 +137,7 @@
                 <select id="select-npc2-deck"></select>
               </div>
             </div>
+            <div id="npc-difficulty-desc" class="npc-diff-desc"></div>
             <div class="npc-rl-bar">
               <span id="npc-rl-stats-text" class="muted small">🧠 RL学習状況：読込中...</span>
               <div class="btn-row" style="gap: 6px; flex-wrap: wrap;">
@@ -537,10 +538,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261207h"></script>
-  <script src="engine.js?v=20261207h"></script>
-  <script src="net.js?v=20261207h"></script>
-  <script src="ai.js?v=20261207h"></script>
-  <script src="app.js?v=20261207h"></script>
+  <script src="data.js?v=20261207i"></script>
+  <script src="engine.js?v=20261207i"></script>
+  <script src="net.js?v=20261207i"></script>
+  <script src="ai.js?v=20261207i"></script>
+  <script src="app.js?v=20261207i"></script>
 </body>
 </html>

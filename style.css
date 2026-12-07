@@ -245,6 +245,16 @@ input[type="text"]:focus, textarea:focus {
   padding: 6px 8px;
   font-size: 0.84rem;
 }
+.npc-diff-desc {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(15, 18, 28, 0.6);
+  border-left: 3px solid #a855f7;
+  font-size: 0.8rem;
+  color: var(--text);
+  line-height: 1.45;
+}
 .npc-rl-bar {
   margin-top: 8px;
   padding-top: 8px;

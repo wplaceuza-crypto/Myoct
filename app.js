@@ -116,6 +116,23 @@
     refreshNpcDeckSelectors();
   }
 
+  const NPC_DIFF_DESCRIPTIONS = {
+    easy: "🟢 初級（ルーキー）：使えるスキルや回復を素直にランダム寄りで選択します。ルール練習や新編成の試し撃ちに最適です。",
+    normal: "🟡 中級（タクティシャン）：1手先の期待値計算・キルライン判定・［即効］連鎖を使って堅実に立ち回るバランス型NPCです。",
+    rl: "🔴 上級（線形RL）：数千戦の自己対戦で学習した20次元線形価値関数＋スキル勝率重みで戦う強化学習AIです。対戦結果もリアルタイム学習します。",
+    apex: "🟣 最上級（NN 5,249パラ＋2手先読み）：48入力・5,249パラメータの多層ニューラルネットと「相手の反撃まで読む2手先Expectimax探索」を搭載。リーグ自己対戦で鍛えた最高峰AIです。"
+  };
+
+  function updateNpcDiffDescUi() {
+    const sel = $("select-npc-difficulty");
+    const box = $("npc-difficulty-desc");
+    if (!sel || !box) return;
+    const d = sel.value || "apex";
+    box.textContent = NPC_DIFF_DESCRIPTIONS[d] || NPC_DIFF_DESCRIPTIONS.apex;
+    const colorMap = { easy: "#22c55e", normal: "#eab308", rl: "#ef4444", apex: "#a855f7" };
+    box.style.borderLeftColor = colorMap[d] || "#a855f7";
+  }
+
   function updateNpcRlStatsUi() {
     const el = $("npc-rl-stats-text");
     if (!el || !AI) return;
@@ -1603,6 +1620,8 @@
       NET.cancelRandomMatch();
     });
 
+    $("select-npc-difficulty").addEventListener("change", updateNpcDiffDescUi);
+
     $("btn-npc-start").addEventListener("click", () => {
       if (!AI) return;
       NET.cleanup();
@@ -1613,7 +1632,7 @@
       const isVerify = lobbyMode === "verify";
       const pc = isLawless ? 3 : lobbyPlayerCount;
       const diff = $("select-npc-difficulty").value || "apex";
-      const diffLabel = diff === "easy" ? "初級" : diff === "normal" ? "中級" : diff === "apex" ? "最強NN" : "上級RL";
+      const diffLabel = diff === "easy" ? "初級" : diff === "normal" ? "中級" : diff === "apex" ? "最上級NN" : "上級RL";
       const myName = ($("input-player-name").value || "").trim() || "決闘者";
 
       sessionMode = "local";
@@ -2224,6 +2243,7 @@
     if (AI) {
       await AI.init();
       refreshNpcDeckSelectors();
+      updateNpcDiffDescUi();
       updateNpcRlStatsUi();
     }
     const total = DATA.getPoolSkills().length;
