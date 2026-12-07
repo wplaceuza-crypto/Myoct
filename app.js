@@ -119,17 +119,17 @@
   const NPC_DIFF_DESCRIPTIONS = {
     easy: "🟢 初級（ルーキー）：使えるスキルや回復を素直にランダム寄りで選択します。ルール練習や新編成の試し撃ちに最適です。",
     normal: "🟡 中級（タクティシャン）：1手先の期待値計算・キルライン判定・［即効］連鎖を使って堅実に立ち回るバランス型NPCです。",
-    rl: "🔴 上級（線形RL）：数千戦の自己対戦で学習した20次元線形価値関数＋スキル勝率重みで戦う強化学習AIです。対戦結果もリアルタイム学習します。",
-    apex: "🟣 最上級（NN 5,249パラ＋2手先読み）：48入力・5,249パラメータの多層ニューラルネットと「相手の反撃まで読む2手先Expectimax探索」を搭載。リーグ自己対戦で鍛えた最高峰AIです。"
+    rl: "🔴 上級（NN 5,249パラ・12万戦）：48入力・5,249パラメータのMLPと2手先相手反撃読みを搭載。12万戦（NN 11.5万戦）のリーグ自己対戦で完成域に達した強力AIです。",
+    supreme: "🟣 最上級（拡張NN 23,377パラ＋MCTS）：48→128→96→48→1の4層LeakyReLU大型ニューラルネット＋UCB1モンテカルロ木探索（MCTS）＋2手先反撃読みを搭載。上級(12万戦)ともリーグ対戦して進化する究極モデルです。"
   };
 
   function updateNpcDiffDescUi() {
     const sel = $("select-npc-difficulty");
     const box = $("npc-difficulty-desc");
     if (!sel || !box) return;
-    const d = sel.value || "apex";
-    box.textContent = NPC_DIFF_DESCRIPTIONS[d] || NPC_DIFF_DESCRIPTIONS.apex;
-    const colorMap = { easy: "#22c55e", normal: "#eab308", rl: "#ef4444", apex: "#a855f7" };
+    const d = sel.value || "supreme";
+    box.textContent = NPC_DIFF_DESCRIPTIONS[d] || NPC_DIFF_DESCRIPTIONS.supreme;
+    const colorMap = { easy: "#22c55e", normal: "#eab308", rl: "#ef4444", supreme: "#a855f7" };
     box.style.borderLeftColor = colorMap[d] || "#a855f7";
   }
 
@@ -137,8 +137,7 @@
     const el = $("npc-rl-stats-text");
     if (!el || !AI) return;
     const st = AI.getStats();
-    const wr = st.onlineGames > 0 ? Math.round((st.onlineWins / st.onlineGames) * 100) + "%" : "--%";
-    el.textContent = `🧠 NN(${st.mlpParamCount}パラ / ${st.mlpEpisodes}回更新)｜事前 ${st.baseTrainedEpisodes}戦 ＋ 追加 ${st.onlineGames}戦（勝率 ${wr}）`;
+    el.textContent = `🧠 上級NN(${st.mlpParamCount}パラ/${st.mlpEpisodes}戦) ｜ 最上級NN(${st.supremeParamCount}パラ/${st.supremeEpisodes}戦) ｜ 追加 ${st.onlineGames}戦`;
   }
 
   function refreshNpcDeckSelectors() {
@@ -180,9 +179,9 @@
     if (!npcConfig.enabled || !hostAuthState || !AI) return;
 
     if (hostAuthState.phase === "finished") {
-      if (!npcMatchRecorded && (npcConfig.difficulty === "rl" || npcConfig.difficulty === "apex")) {
+      if (!npcMatchRecorded && (npcConfig.difficulty === "rl" || npcConfig.difficulty === "supreme" || npcConfig.difficulty === "apex")) {
         npcMatchRecorded = true;
-        AI.recordMatchOutcome(hostAuthState.winner, npcConfig.npcIndices);
+        AI.recordMatchOutcome(hostAuthState.winner, npcConfig.npcIndices, npcConfig.difficulty);
         updateNpcRlStatsUi();
       }
       return;
@@ -1631,8 +1630,8 @@
       const isDraft = lobbyMode === "draft";
       const isVerify = lobbyMode === "verify";
       const pc = isLawless ? 3 : lobbyPlayerCount;
-      const diff = $("select-npc-difficulty").value || "apex";
-      const diffLabel = diff === "easy" ? "初級" : diff === "normal" ? "中級" : diff === "apex" ? "最上級NN" : "上級RL";
+      const diff = $("select-npc-difficulty").value || "supreme";
+      const diffLabel = diff === "easy" ? "初級" : diff === "normal" ? "中級" : diff === "supreme" ? "最上級NN" : "上級NN";
       const myName = ($("input-player-name").value || "").trim() || "決闘者";
 
       sessionMode = "local";
@@ -1675,15 +1674,23 @@
     });
 
     $("btn-npc-rl-train").addEventListener("click", async () => {
-      if (!AI || !AI.trainSelfPlayAsync) return;
+      if (!AI) return;
+      const diff = $("select-npc-difficulty").value || "supreme";
+      const isSupreme = diff === "supreme";
       const btn = $("btn-npc-rl-train");
       const statsEl = $("npc-rl-stats-text");
       btn.disabled = true;
       btn.textContent = "⚡ リーグ自己対戦中...";
       try {
-        await AI.trainSelfPlayAsync(100, (done, total) => {
-          statsEl.textContent = `⚡ リーグ自己対戦でNN(5,249パラ)学習中... ${done} / ${total}戦`;
-        });
+        if (isSupreme && AI.trainSupremeLeagueAsync) {
+          await AI.trainSupremeLeagueAsync(100, (done, total) => {
+            statsEl.textContent = `⚡ 最上級(23,377パラ) リーグ自己対戦中... ${done} / ${total}戦`;
+          });
+        } else if (AI.trainSelfPlayAsync) {
+          await AI.trainSelfPlayAsync(100, (done, total) => {
+            statsEl.textContent = `⚡ 上級(5,249パラ) リーグ自己対戦中... ${done} / ${total}戦`;
+          });
+        }
       } finally {
         btn.disabled = false;
         btn.textContent = "⚡ リーグ自己対戦学習 (+100戦)";
@@ -1692,13 +1699,15 @@
     });
 
     $("btn-npc-rl-export").addEventListener("click", () => {
-      if (!AI || !AI.exportWeights) return;
-      const data = AI.exportWeights();
+      if (!AI) return;
+      const diff = $("select-npc-difficulty").value || "supreme";
+      const isSupreme = diff === "supreme" && AI.exportSupremeWeights;
+      const data = isSupreme ? AI.exportSupremeWeights() : AI.exportWeights();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "ai_weights.json";
+      a.download = isSupreme ? "ai_weights_supreme.json" : "ai_weights.json";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1714,15 +1723,20 @@
 
     $("input-rl-weights-file").addEventListener("change", async (ev) => {
       const file = ev.target.files && ev.target.files[0];
-      if (!file || !AI || !AI.importWeights) return;
+      if (!file || !AI) return;
       try {
         const obj = JSON.parse(await file.text());
+        if (obj && obj.deepMlp && AI.importSupremeWeights && AI.importSupremeWeights(obj)) {
+          updateNpcRlStatsUi();
+          alert(`最上級(23,377パラ)の重みを読み込みました！（学習数: ${obj.deepMlp.episodes || 0}戦）`);
+          return;
+        }
         if (!AI.importWeights(obj)) {
-          alert("有効な ai_weights.json ファイルではありません。");
+          alert("有効な ai_weights.json / ai_weights_supreme.json ファイルではありません。");
           return;
         }
         updateNpcRlStatsUi();
-        alert(`学習済み重みを読み込みました！（学習数: ${obj.trainedEpisodes || 0}戦）`);
+        alert(`上級(5,249パラ)の重みを読み込みました！（学習数: ${obj.trainedEpisodes || 0}戦）`);
       } catch (e) {
         alert("重みファイルの読み込みに失敗しました: " + (e.message || e));
       }
