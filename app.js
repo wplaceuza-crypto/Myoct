@@ -746,7 +746,13 @@
     if (p.chargedTurns > 0) tags.push(`⚡ 帯電(被ダメ+5・残${p.chargedTurns})`);
     if (p.koraTransferPending) tags.push(`⚡ 劫羅来雷待機`);
     if (p.lightningTurns > 0) tags.push(`⚡ 稲妻(残${p.lightningTurns})`);
-    if (p.interstellarTurns > 0) tags.push(`🌌 インターステラー(速度-50/CT停止・残${p.interstellarTurns})`);
+    if (p.interstellarTurns > 0 || p.interstellarSpdTurns > 0) {
+      const parts = [];
+      if (p.interstellarSpdTurns > 0) parts.push(`速度0・残${p.interstellarSpdTurns}`);
+      if (p.interstellarTurns > 0) parts.push(`CT停止・残${p.interstellarTurns}`);
+      tags.push(`🌌 インターステラー(${parts.join("/")})`);
+    }
+    if (p.shieldSpikeBonus > 0) tags.push(`🛡️⚡ 次攻撃+${p.shieldSpikeBonus}`);
     if (p.solarEclipseTurns > 0) tags.push(`🌑 日蝕(速度-${p.solarEclipseSpdPenalty}・残${p.solarEclipseTurns})`);
     if (p.greatMistakeTurns > 0) tags.push(`🩸 大いなる過ち(残${p.greatMistakeTurns})`);
     if (p.abyssalLightRegenTurns > 0) tags.push(`🌟 神淵再生(残${p.abyssalLightRegenTurns})`);

@@ -416,7 +416,7 @@ window.MYOCT_DATA = (function () {
       category: "buff",
       categoryLabel: "回復",
       cost: 2,
-      cd: 2,
+      cd: 1,
       tags: [],
       desc: "自分の体力を4回復し、シールドを2得る。"
     },
@@ -426,11 +426,11 @@ window.MYOCT_DATA = (function () {
       name: "神聖なメイス",
       category: "attack",
       categoryLabel: "神聖",
-      cost: 5,
+      cost: 2,
       cd: 3,
       tags: [],
       isMelee: true,
-      desc: "5のダメージを与える。前のターンに神聖な祈りを使ったなら現在体力40%分の追加ダメージ。"
+      desc: "現在体力40%分の確定率ボーナスを得て5ダメージを与える。前のターンに神聖な祈りを使ったなら現在体力40%分の追加ダメージ。"
     }
   ];
 
@@ -562,9 +562,9 @@ window.MYOCT_DATA = (function () {
       desc: "1d3を振り、3が出た場合3ロールの間、自身の防御力×1.3、攻撃力×1.3、速度×0.75にする（切り上げ）。"
     },
     {
-      id: "024", no: "024", name: "シールドスパイク", category: "attack", categoryLabel: "攻撃スキル",
-      cost: 0, cd: 2, tags: [], isMelee: true,
-      desc: "シールドを2得る。その後シールドを全て消費し、消費した数に等しいダメージを相手に与える。"
+      id: "024", no: "024", name: "シールドスパイク", category: "buff", categoryLabel: "強化スキル",
+      cost: 0, cd: 2, tags: [],
+      desc: "あなたの次の一回の攻撃は、今持っているシールドの数に等しい分だけ威力が上乗せされる。"
     },
     {
       id: "025", no: "025", name: "生への執着", category: "buff", categoryLabel: "回復スキル",
@@ -621,8 +621,8 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "035", no: "035", name: "探索", category: "buff", categoryLabel: "強化スキル",
-      cost: 3, cd: 0, tags: ["除去"],
-      desc: "3マナを消費し、相手の所持スキルを全て公開する。［除去］"
+      cost: 0, cd: 0, tags: ["即効", "除去"],
+      desc: "マナを2得て、相手の所持スキルを全て公開する。［即効］［除去］"
     },
     {
       id: "036", no: "036", name: "呪われし刃", category: "obstruction", categoryLabel: "妨害スキル",
@@ -704,7 +704,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "051", no: "051", name: "処刑の大斧", category: "attack", categoryLabel: "攻撃スキル",
       cost: 0, cd: 3, tags: [], isMelee: true,
-      desc: "相手に「自身がこれまでスキルで受けた累計ダメージ+3」のダメージ。相手が倒れなければその半分(切り上げ)の反動ダメージ。"
+      desc: "確定率+30%。相手に「自身がこれまでスキルで受けた累計ダメージ+3」のダメージ。相手が倒れなければその半分(切り上げ)の反動ダメージ。"
     },
     {
       id: "052", no: "052", name: "マナブラスト", category: "attack", categoryLabel: "攻撃スキル",
@@ -803,7 +803,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "070", no: "070", name: "炎の祭壇", category: "buff", categoryLabel: "強化スキル",
       cost: 0, cd: 0, tags: ["除去"],
-      desc: "自身の最大体力を1d10失い、失った最大体力の数分だけ自身の確定率を永続で上昇させる。［除去］"
+      desc: "自身の最大体力を1d10失い、失った最大体力の2倍分だけ自身の確定率を永続で上昇させる。［除去］"
     },
     {
       id: "071", no: "071", name: "再誕", category: "buff", categoryLabel: "強化スキル",
@@ -822,12 +822,12 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "074", no: "074", name: "ブラッドレター", category: "attack", categoryLabel: "高威力ATK",
-      cost: 0, cd: 0, tags: ["除去"],
-      desc: "相手に10ダメージを与える。相手の体力が最大体力の20%以下なら確定率100%になる。［除去］"
+      cost: 4, cd: 3, tags: [],
+      desc: "相手に10ダメージを与える。相手の体力が最大体力の20%以下なら確定率100%になる。"
     },
     {
       id: "075", no: "075", name: "ブレイク", category: "obstruction", categoryLabel: "妨害・高命中ATK",
-      cost: 5, cd: 5, tags: [], maxUses: 3,
+      cost: 4, cd: 3, tags: [], maxUses: 3,
       desc: "相手の特殊状態を1つ解除。3回目は［ワールドブレイク］に進化し全バフ・特殊状態を解除して「解除数×攻撃力100%」ダメージ（3回使用で［除外］）。"
     },
     {
@@ -838,7 +838,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "077", no: "077", name: "ファントム・ツイン", category: "attack", categoryLabel: "多段階ATK・武装",
       cost: 0, cd: 4, tags: [], isMelee: true,
-      desc: "［双剣］を装備し基礎攻撃力6・通常攻撃2回攻撃になる(毎ターンマナ-1)。再使用時は攻撃力150%ダメージ＋通常攻撃をさらに発動。"
+      desc: "初回使用時［即効］。［双剣］を装備し基礎攻撃力6・通常攻撃2回攻撃になる(毎ターンマナ-1)。再使用時は攻撃力150%ダメージ＋通常攻撃をさらに発動。"
     },
     {
       id: "078", no: "078", name: "千星を漕ぐ翼", category: "attack", categoryLabel: "高威力ATK・速攻",
@@ -858,7 +858,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "081", no: "081", name: "つらら落とし", category: "attack", categoryLabel: "攻撃スキル",
       cost: 0, cd: 6, tags: [],
-      desc: "初期威力0・固有確定率0%。他スキルの残りCTが1消費されるごとに威力+2・固有確定率+10%。発動時に上昇効果リセット。"
+      desc: "初期威力0・固有確定率0%。他スキルの残りCTが1消費されるごとに威力+1・固有確定率+8%（確定率上限80%）。発動時に上昇効果リセット。"
     },
     {
       id: "082", no: "082", name: "コールドスリープ", category: "buff", categoryLabel: "回復・強化",
@@ -891,11 +891,11 @@ window.MYOCT_DATA = (function () {
     {
       id: "087", no: "087", name: "轟雷", category: "attack", categoryLabel: "妨害・ATK",
       cost: 3, cd: 2, tags: [], isMelee: false,
-      desc: "［攻撃力60%］のダメージを与え、1回被ダメ+5するデバフ状態［帯電］を3ターン付与する。相手がすでに［帯電］なら確定率+30%。"
+      desc: "確定率+30%。［攻撃力60%］のダメージを与え、1回被ダメ+5するデバフ状態［帯電］を3ターン付与する。"
     },
     {
       id: "088", no: "088", name: "劫羅来雷", category: "obstruction", categoryLabel: "妨害",
-      cost: 5, cd: 4, tags: [],
+      cost: 3, cd: 3, tags: [],
       desc: "自身を2ターン、1回被ダメ+5の［帯電］状態にする。次ターンのはじめに自身が［帯電］状態なら、自身の［帯電］を相手に必ず移し、このターン確定率+30%。"
     },
     {
@@ -911,7 +911,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "091", no: "091", name: "インターステラー", category: "obstruction", categoryLabel: "妨害",
       cost: 5, cd: 5, tags: [],
-      desc: "1ターン相手に速度-50を与え、そのターン相手のスキルクールタイムは経過しない。"
+      desc: "凄まじい重力で相手を押しつぶし、速度を1ターン0にする。2ターンの間、相手はスキルクールタイムが経過しない。"
     },
     {
       id: "092", no: "092", name: "虚無", category: "special", categoryLabel: "速攻・自動",
@@ -930,13 +930,13 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "095", no: "095", name: "秩序", category: "buff", categoryLabel: "回復・マナ獲得",
-      cost: 0, cd: 5, tags: [],
-      desc: "マナを2獲得し、低下した分の自分のステータスを全て元に戻す。ペナルティ：戦闘開始から5ターン経過時、対象が［全て］から［ランダムに一つ］に弱体化する。"
+      cost: 0, cd: 3, tags: [],
+      desc: "体力を4回復・マナを2獲得し、低下した分の自分のステータスを全て元に戻す。ペナルティ：戦闘開始から5ターン経過時、対象が［全て］から［ランダムに一つ］に弱体化する。"
     },
     {
       id: "096", no: "096", name: "ドラゴンスレイヤー", category: "buff", categoryLabel: "自己強化・武装",
-      cost: 6, cd: 0, tags: ["除去"],
-      desc: "［大斧槍］を装備し攻撃力8の1回攻撃（通常攻撃にCT1付与）。何もせずターンを終了した次ターンに［龍殺し］（防御無視10ダメージ・体力6未満なら必中）が使用可能。［除去］"
+      cost: 6, cd: 0, tags: ["即効", "除去"],
+      desc: "［大斧槍］を装備し攻撃力8の1回攻撃（通常攻撃にCT1付与）。何もせずターンを終了した次ターンに［龍殺し］（防御無視10ダメージ・体力6未満なら必中）が使用可能。［即効］［除去］"
     },
     {
       id: "097", no: "097", name: "日蝕", category: "obstruction", categoryLabel: "妨害スキル",

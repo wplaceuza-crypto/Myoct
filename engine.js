@@ -124,7 +124,9 @@ window.MYOCT_ENGINE = (function () {
       chargedTurns: 0, // ［帯電］ (1回被ダメ+5)
       koraTransferPending: false, // 088 劫羅来雷
       lightningTurns: 0, // 089 稲妻
-      interstellarTurns: 0, // 091 インターステラー
+      interstellarTurns: 0, // 091 インターステラー (2T CT停止)
+      interstellarSpdTurns: 0, // 091 インターステラー (1T 速度0)
+      shieldSpikeBonus: 0, // 024 シールドスパイク (次の一撃威力上乗せ)
       flying: false, // 093 隕星の飛翼［飛翔］
       meteorWingsUsed: false,
       meteorWingsDropPending: false,
@@ -672,7 +674,6 @@ window.MYOCT_ENGINE = (function () {
       if (p.blindTurns > 0 && p.freeWillTurns <= 0) acc -= 40;
       if (p.kickAccDebuffTurns > 0 && p.freeWillTurns <= 0) acc -= 10;
       if (p.gravityTurns > 0) spd -= ceil(p.maxHp / 5);
-      if (p.interstellarTurns > 0) spd -= 50;
       if (p.solarEclipseTurns > 0 && p.solarEclipseSpdPenalty > 0) spd -= p.solarEclipseSpdPenalty;
       if (p.propagandaTurns > 0) spd = ceil(spd * 0.75);
       if (p.blazingFlameDebuffTurns > 0) spd = ceil(spd * 0.7);
@@ -711,6 +712,9 @@ window.MYOCT_ENGINE = (function () {
     if ((p.meditationTurns > 0 || p.coldSleepTurns > 0) && !ignoreDebuffs) {
       spd = 1;
     }
+    if (p.interstellarSpdTurns > 0 && !ignoreDebuffs) {
+      spd = 0;
+    }
     if (p.scytheDiscardPenalty) {
       atk = 0;
     }
@@ -718,7 +722,7 @@ window.MYOCT_ENGINE = (function () {
     return {
       atk: ceil(atk),
       def: ceil(def),
-      spd: Math.max(1, ceil(spd)),
+      spd: (p.interstellarSpdTurns > 0 && !ignoreDebuffs) ? 0 : Math.max(1, ceil(spd)),
       acc: clamp(ceil(acc), 0, 100)
     };
   }
@@ -728,6 +732,8 @@ window.MYOCT_ENGINE = (function () {
     const aStats = getEffectiveStats(attacker);
     const dStats = getEffectiveStats(defender);
     const baseAcc = overrideAcc !== null ? overrideAcc : aStats.acc;
+    if (dStats.spd <= 0) return 100;
+    if (aStats.spd <= 0) return 0;
     return clamp(ceil(baseAcc * (aStats.spd / 100) * (100 / dStats.spd)), 0, 100);
   }
 
@@ -1119,7 +1125,8 @@ window.MYOCT_ENGINE = (function () {
       () => { if (target.extraTurnQueued > 0) { target.extraTurnQueued = 0; return true; } return false; },
       () => { if (target.nextAttackBurnsMaxHp > 0) { target.nextAttackBurnsMaxHp = 0; return true; } return false; },
       () => { if (target.abyssalLightRegenTurns > 0) { target.abyssalLightRegenTurns = 0; return true; } return false; },
-      () => { if (target.shineWaveTurns > 0) { target.shineWaveTurns = 0; return true; } return false; }
+      () => { if (target.shineWaveTurns > 0) { target.shineWaveTurns = 0; return true; } return false; },
+      () => { if (target.shieldSpikeBonus > 0) { target.shieldSpikeBonus = 0; return true; } return false; }
     ];
 
     for (const fn of checks) {
@@ -1271,6 +1278,11 @@ window.MYOCT_ENGINE = (function () {
       let totalHp = 0;
       let totalAfter = 0;
       let hitAny = false;
+      const spikeBonus = actor.shieldSpikeBonus > 0 ? actor.shieldSpikeBonus : 0;
+      if (spikeBonus > 0) {
+        actor.shieldSpikeBonus = 0;
+        notes.push(`🛡️⚡ ［シールドスパイク］威力+${spikeBonus}！`);
+      }
 
       for (let h = 0; h < hits; h++) {
         const hitOk = resolveAttackHit(state, actor, opp, {
@@ -1283,7 +1295,7 @@ window.MYOCT_ENGINE = (function () {
         }, notes);
         if (hitOk) {
           hitAny = true;
-          const extra = opts.noBonus ? 0 : archerBonus + ninjaBonus;
+          const extra = (opts.noBonus ? 0 : archerBonus + ninjaBonus) + (h === 0 ? spikeBonus : 0);
           const res = applyDamage(state, opp, baseDmg + oh + extra, {
             ignoreDef: opts.ignoreDef || 0,
             fixedDamage: opts.fixedDamage || false,
@@ -1383,11 +1395,13 @@ window.MYOCT_ENGINE = (function () {
       }
       case "init_sacred_mace": {
         let bonus = 0;
+        const hpAccBonus = ceil(actor.hp * 0.4);
+        notes.push(`🙏 ［神聖なメイス］現在体力40%分の確定率ボーナス(+${hpAccBonus}%)！`);
         if (actor.usedSacredPrayerLastRoll) {
           bonus = ceil(actor.hp * 0.4);
           notes.push(`🙏 ［神聖な祈り］連携！追加ダメージ+${bonus}（現在体力40%）！`);
         }
-        dealSkillAttack(5 + bonus, 1, { isMelee: true });
+        dealSkillAttack(5 + bonus, 1, { isMelee: true, overrideAcc: aStats.acc + hpAccBonus });
         break;
       }
 
@@ -1563,10 +1577,9 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "024": {
-        actor.shield += 2 + oh;
-        const consumed = actor.shield;
-        actor.shield = 0;
-        dealSkillAttack(consumed, 1, { isMelee: true });
+        const bonus = actor.shield;
+        actor.shieldSpikeBonus += bonus;
+        notes.push(`🛡️⚡ ［シールドスパイク］次の一回の攻撃威力+${bonus}！（現在のシールド分）`);
         break;
       }
       case "025":
@@ -1637,10 +1650,12 @@ window.MYOCT_ENGINE = (function () {
         actor.meditationTurns += 2 + oh;
         notes.push(`🧘 瞑想開始！${2 + oh}ロル間速度1、終了後にランダムな［除去］スキル2つ発動！`);
         break;
-      case "035":
+      case "035": {
+        const g = gainMana(state, actor, 2 + oh, false, notes);
         for (const sl of opp.drawnSlots) sl.revealed = true;
-        notes.push(`🔍 ${opp.name}の所持スキルを全て公開した！`);
+        notes.push(`🔍 マナ+${g}＆${opp.name}の所持スキルを全て公開した！`);
         break;
+      }
       case "036": {
         const res = dealSkillAttack(4, 1, { isMelee: true, overrideAcc: clamp(aStats.acc + 30, 0, 100) });
         if (res.totalAfter > 0 && canReceiveDebuff(opp)) {
@@ -1748,7 +1763,7 @@ window.MYOCT_ENGINE = (function () {
         break;
       case "051": {
         const dmgVal = actor.skillDamageTaken + 3;
-        const res = dealSkillAttack(dmgVal, 1, { isMelee: true, noBonus: true });
+        const res = dealSkillAttack(dmgVal, 1, { isMelee: true, noBonus: true, overrideAcc: aStats.acc + 30 });
         if (res.totalAfter > 0 && opp.hp > 0) {
           const recoil = ceil(res.totalAfter * 0.5);
           notes.push(`💢 反動ダメージ！`);
@@ -1913,8 +1928,9 @@ window.MYOCT_ENGINE = (function () {
         const lost = Math.min(actor.maxHp - 1, r);
         actor.maxHp -= lost;
         if (actor.hp > actor.maxHp) actor.hp = actor.maxHp;
-        actor.acc += lost;
-        notes.push(`🔥 炎の祭壇 1d10→[${r}]！最大体力-${lost}、確定率+${lost}%！`);
+        const accGain = lost * 2;
+        actor.acc += accGain;
+        notes.push(`🔥 炎の祭壇 1d10→[${r}]！最大体力-${lost}、確定率+${accGain}%！`);
         break;
       }
       case "071":
@@ -2029,7 +2045,7 @@ window.MYOCT_ENGINE = (function () {
       }
       case "081": {
         const dmgVal = actor.icicleAtkBonus;
-        const accVal = clamp(actor.icicleAcc, 0, 100);
+        const accVal = clamp(actor.icicleAcc, 0, 80);
         actor.icicleAtkBonus = 0;
         actor.icicleAcc = 0;
         notes.push(`🧊 ［つらら落とし］（威力:${dmgVal} / 固有確定率:${accVal}%）`);
@@ -2081,11 +2097,10 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       case "087": {
-        const alreadyCharged = opp.chargedTurns > 0;
         const dmg = ceil(aStats.atk * 0.6);
         const res = dealSkillAttack(dmg, 1, {
           isMelee: false,
-          overrideAcc: alreadyCharged ? aStats.acc + 30 : null
+          overrideAcc: aStats.acc + 30
         });
         if (res.hitAny && opp.hp > 0 && canReceiveDebuff(opp)) {
           opp.chargedTurns = Math.max(opp.chargedTurns, 3 + oh);
@@ -2120,8 +2135,9 @@ window.MYOCT_ENGINE = (function () {
         if (!canReceiveDebuff(opp)) {
           notes.push(`✨ ${opp.name}はデバフを無効化した！`);
         } else {
-          opp.interstellarTurns += 1 + oh;
-          notes.push(`🌌 ［インターステラー］${opp.name}に${1 + oh}ターン速度-50＆スキルCT経過停止を付与！`);
+          opp.interstellarSpdTurns += 1 + oh;
+          opp.interstellarTurns += 2 + oh;
+          notes.push(`🌌 ［インターステラー］${opp.name}を${1 + oh}ターン速度0＆${2 + oh}ターンスキルCT経過停止にした！`);
         }
         break;
       }
@@ -2176,6 +2192,7 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "095": {
+        healPlayer(actor, 4 + oh, notes);
         const g = gainMana(state, actor, 2 + oh, false, notes);
         notes.push(`⚖️ マナ+${g}`);
         const baseJob = DATA.getJob(actor.jobId);
@@ -2183,7 +2200,7 @@ window.MYOCT_ENGINE = (function () {
         const lowered = [];
         if (eff.atk < baseJob.atk || actor.atk < baseJob.atk || actor.parrotDebuffs.some((d) => d.stat === "atk") || actor.courtPenaltyMult < 1) lowered.push("atk");
         if (eff.def < baseJob.def || actor.def < baseJob.def || actor.warriorDefDebuffTurns > 0 || actor.parrotDebuffs.some((d) => d.stat === "def") || actor.courtPenaltyMult < 1) lowered.push("def");
-        if (eff.spd < baseJob.spd || actor.spd < baseJob.spd || actor.gravityTurns > 0 || actor.interstellarTurns > 0 || actor.solarEclipseTurns > 0 || actor.propagandaTurns > 0 || actor.blazingFlameDebuffTurns > 0 || actor.cosmicSlowStacks > 0 || actor.parrotDebuffs.some((d) => d.stat === "spd") || actor.courtPenaltyMult < 1) lowered.push("spd");
+        if (eff.spd < baseJob.spd || actor.spd < baseJob.spd || actor.gravityTurns > 0 || actor.interstellarSpdTurns > 0 || actor.interstellarTurns > 0 || actor.solarEclipseTurns > 0 || actor.propagandaTurns > 0 || actor.blazingFlameDebuffTurns > 0 || actor.cosmicSlowStacks > 0 || actor.parrotDebuffs.some((d) => d.stat === "spd") || actor.courtPenaltyMult < 1) lowered.push("spd");
         if (eff.acc < baseJob.acc || actor.acc < baseJob.acc || actor.blindTurns > 0 || actor.kickAccDebuffTurns > 0 || actor.parrotDebuffs.some((d) => d.stat === "acc") || actor.courtPenaltyMult < 1) lowered.push("acc");
 
         const restoreStat = (st) => {
@@ -2197,6 +2214,7 @@ window.MYOCT_ENGINE = (function () {
           } else if (st === "spd") {
             if (actor.spd < baseJob.spd) actor.spd = baseJob.spd;
             actor.gravityTurns = 0;
+            actor.interstellarSpdTurns = 0;
             actor.interstellarTurns = 0;
             actor.solarEclipseSpdPenalty = 0;
             actor.propagandaTurns = 0;
@@ -2407,13 +2425,18 @@ window.MYOCT_ENGINE = (function () {
           const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.phantomTwinActive) ? true : !job.isRanged;
           const wingBonus = actor.thousandWingsAtkReady ? ceil(aStats.spd * 0.05) : 0;
           if (actor.thousandWingsAtkReady) actor.thousandWingsAtkReady = false;
+          const spikeBonus = actor.shieldSpikeBonus > 0 ? actor.shieldSpikeBonus : 0;
+          if (spikeBonus > 0) {
+            actor.shieldSpikeBonus = 0;
+            notes.push(`🛡️⚡ ［シールドスパイク］威力+${spikeBonus}！`);
+          }
           let totalHp = 0;
           let totalAfter = 0;
 
           for (let h = 0; h < hits; h++) {
             const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
             if (hitOk) {
-              const extra = archerBonus + ninjaBonus + wingBonus;
+              const extra = archerBonus + ninjaBonus + wingBonus + (h === 0 ? spikeBonus : 0);
               const res = applyDamage(state, opp, aStats.atk + extra, {
                 ignoreDef: job.ignoreDef || 0,
                 isSkillDamage: false,
@@ -2537,7 +2560,7 @@ window.MYOCT_ENGINE = (function () {
           notes.push(`🔥 ［放火］発動！最大体力を ${burnMax} 失った（最大体力:${actor.maxHp}）`);
         }
 
-        const isInstant = skillDef.tags.includes("即効");
+        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive);
         if (isInstant) {
           if (actor.jobId === "sword_saint") {
             actor.atk += 1;
@@ -2709,8 +2732,8 @@ window.MYOCT_ENGINE = (function () {
           const consumed = Math.min(sl.cdRemaining, step);
           sl.cdRemaining -= consumed;
           if (sl.skillId !== "081" && consumed > 0) {
-            actor.icicleAtkBonus += consumed * 2;
-            actor.icicleAcc = Math.min(100, actor.icicleAcc + 10 * consumed);
+            actor.icicleAtkBonus += consumed;
+            actor.icicleAcc = Math.min(80, actor.icicleAcc + 8 * consumed);
           }
           if (sl.cdRemaining === 0) {
             sl.externalCt = false;
@@ -2751,6 +2774,7 @@ window.MYOCT_ENGINE = (function () {
         actor.kickAccDebuffTurns = 0;
         actor.chargedTurns = 0;
         actor.interstellarTurns = 0;
+        actor.interstellarSpdTurns = 0;
         actor.solarEclipseTurns = 0;
         actor.solarEclipseSpdPenalty = 0;
         actor.greatMistakeTurns = 0;
@@ -2876,6 +2900,7 @@ window.MYOCT_ENGINE = (function () {
     if (actor.kickAccDebuffTurns > 0) actor.kickAccDebuffTurns -= 1;
     if (actor.chargedTurns > 0) actor.chargedTurns -= 1;
     if (actor.interstellarTurns > 0) actor.interstellarTurns -= 1;
+    if (actor.interstellarSpdTurns > 0) actor.interstellarSpdTurns -= 1;
     if (actor.freeWillTurns > 0) actor.freeWillTurns -= 1;
     if (actor.nonEuclideanTurns > 0) actor.nonEuclideanTurns -= 1;
     actor.scytheDiscardPenalty = false;
