@@ -35,14 +35,16 @@ window.MYOCT_AI = (function () {
     version: 1,
     trainedEpisodes: 0,
     featureWeights: [...PRIOR_FEATURE_WEIGHTS],
-    skillBias: {}
+    skillBias: {},
+    jobBias: {}
   };
 
   let activeWeights = {
     version: 1,
     trainedEpisodes: 0,
     featureWeights: [...PRIOR_FEATURE_WEIGHTS],
-    skillBias: {}
+    skillBias: {},
+    jobBias: {}
   };
 
   let onlineStats = {
@@ -52,6 +54,7 @@ window.MYOCT_AI = (function () {
 
   let npcDecks = [];
   let episodeTraces = {}; // npcIdx -> [{ phi, skillId }]
+  let episodeBuiltDecks = {}; // npcIdx -> { jobId, skills } for deck-building RL evolution
 
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
@@ -79,7 +82,8 @@ window.MYOCT_AI = (function () {
             version: w.version || 1,
             trainedEpisodes: Number(w.trainedEpisodes) || 0,
             featureWeights: w.featureWeights.map(Number),
-            skillBias: { ...(w.skillBias || {}) }
+            skillBias: { ...(w.skillBias || {}) },
+            jobBias: { ...(w.jobBias || {}) }
           };
         }
       }
@@ -94,7 +98,8 @@ window.MYOCT_AI = (function () {
       version: baseWeights.version,
       trainedEpisodes: baseWeights.trainedEpisodes,
       featureWeights: [...baseWeights.featureWeights],
-      skillBias: { ...baseWeights.skillBias }
+      skillBias: { ...baseWeights.skillBias },
+      jobBias: { ...(baseWeights.jobBias || {}) }
     };
     onlineStats = { onlineGames: 0, onlineWins: 0 };
     try {
@@ -106,6 +111,9 @@ window.MYOCT_AI = (function () {
       }
       if (saved && saved.skillBias && typeof saved.skillBias === "object") {
         activeWeights.skillBias = { ...activeWeights.skillBias, ...saved.skillBias };
+      }
+      if (saved && saved.jobBias && typeof saved.jobBias === "object") {
+        activeWeights.jobBias = { ...activeWeights.jobBias, ...saved.jobBias };
       }
       if (saved && saved.onlineStats) {
         onlineStats.onlineGames = Number(saved.onlineStats.onlineGames) || 0;
@@ -122,6 +130,7 @@ window.MYOCT_AI = (function () {
           version: activeWeights.version,
           featureWeights: activeWeights.featureWeights,
           skillBias: activeWeights.skillBias,
+          jobBias: activeWeights.jobBias,
           onlineStats
         })
       );
@@ -446,6 +455,7 @@ window.MYOCT_AI = (function () {
 
   function startMatchEpisode() {
     episodeTraces = {};
+    episodeBuiltDecks = {};
   }
 
   function chooseAction(fullState, npcIdx, difficulty = "rl", opts = {}) {
@@ -547,16 +557,115 @@ window.MYOCT_AI = (function () {
     let updated = false;
     for (const idx of rlNpcIndices) {
       const trace = episodeTraces[idx];
-      if (!trace || trace.length === 0) continue;
       const won = winnerIdx === idx;
-      updateWeightsFromTrace(activeWeights, trace, won ? 1.0 : -1.0, 0.016);
-      onlineStats.onlineGames += 1;
-      if (won) onlineStats.onlineWins += 1;
-      updated = true;
+      if (trace && trace.length > 0) {
+        updateWeightsFromTrace(activeWeights, trace, won ? 1.0 : -1.0, 0.016);
+        onlineStats.onlineGames += 1;
+        if (won) onlineStats.onlineWins += 1;
+        updated = true;
+      }
+      // Evolve deck-building weights (jobBias + deck skillBias) when NPC used AI Auto-Build
+      const built = episodeBuiltDecks[idx];
+      if (built) {
+        const delta = won ? 0.045 : -0.03;
+        if (built.jobId) {
+          activeWeights.jobBias[built.jobId] = clamp((activeWeights.jobBias[built.jobId] || 0) + delta, -1.2, 1.2);
+        }
+        for (const sid of built.skills || []) {
+          activeWeights.skillBias[sid] = clamp((activeWeights.skillBias[sid] || 0) + delta * 0.8, -1.5, 1.5);
+        }
+        updated = true;
+      }
     }
     episodeTraces = {};
+    episodeBuiltDecks = {};
     if (updated) saveOnlineOverlay();
     return getStats();
+  }
+
+  // --- RL Original Deck Builder (Synergy Packages + Learned Softmax Evolution) ---
+
+  const SYNERGY_PACKAGES = [
+    { name: "クリムゾンウェーブ", jobs: ["sword_saint", "priest", "gunman", "warrior"], cards: ["073", "100", "035"] },
+    { name: "インターステラー制御", jobs: ["priest", "sage", "knight", "ninja"], cards: ["091", "095", "075"] },
+    { name: "盾ブーストスパイク", jobs: ["warrior", "knight", "samurai"], cards: ["012", "043", "024", "101"] },
+    { name: "奇妙な飲料OTK", jobs: ["warrior", "sword_saint", "fighter", "assassin"], cards: ["014", "049", "102"] },
+    { name: "魔刻虚無Ω", jobs: ["summoner", "priest", "sage"], cards: ["021", "076", "092", "001"] },
+    { name: "腐食放火ロック", jobs: ["priest", "sage", "gunman"], cards: ["003", "065", "082", "001"] },
+    { name: "帯電バースト", jobs: ["gunman", "archer", "assassin", "ninja"], cards: ["087", "088", "035"] },
+    { name: "背炎の陣ガンマン", jobs: ["gunman", "assassin", "samurai"], cards: ["103", "032", "058"] },
+    { name: "独裁大剣不沈艦", jobs: ["warrior", "vampire", "knight"], cards: ["084", "079", "069"] },
+    { name: "終幕神淵コントロール", jobs: ["priest", "warrior", "sage"], cards: ["099", "015", "092"] },
+    { name: "双剣龍殺し速攻", jobs: ["sword_saint", "fighter", "ninja", "assassin"], cards: ["077", "096", "022"] }
+  ];
+
+  function softmaxPick(items, scoreFn, temp = 0.45) {
+    if (items.length === 0) return null;
+    const scores = items.map(scoreFn);
+    const maxS = Math.max(...scores);
+    const exps = scores.map((s) => Math.exp((s - maxS) / Math.max(0.05, temp)));
+    const sum = exps.reduce((a, b) => a + b, 0);
+    let r = Math.random() * sum;
+    for (let i = 0; i < items.length; i++) {
+      r -= exps[i];
+      if (r <= 0) return items[i];
+    }
+    return items[items.length - 1];
+  }
+
+  function buildRlDeck(slotCount = 5, difficulty = "rl") {
+    const normalJobs = DATA.JOBS.filter((j) => !j.verifyOnly);
+    const temp = difficulty === "easy" ? 1.2 : difficulty === "normal" ? 0.65 : 0.4;
+
+    // 1. Pick Job via learned jobBias
+    const jobPrior = { priest: 0.35, sword_saint: 0.32, warrior: 0.3, gunman: 0.28, summoner: 0.22, fighter: 0.22, assassin: 0.2 };
+    const pickedJob = softmaxPick(
+      normalJobs,
+      (j) => (jobPrior[j.id] || 0.1) + (activeWeights.jobBias[j.id] || 0),
+      temp
+    );
+
+    // 2. Pick 1-2 compatible Synergy Packages weighted by learned skillBias
+    const chosen = new Set();
+    const pkgPool = SYNERGY_PACKAGES.slice();
+    const numPkgs = slotCount >= 10 ? 2 : 1;
+    for (let p = 0; p < numPkgs && pkgPool.length > 0; p++) {
+      const pkg = softmaxPick(
+        pkgPool,
+        (pk) => {
+          const jobFit = pk.jobs.includes(pickedJob.id) ? 0.65 : 0.0;
+          const cardAvg = pk.cards.reduce((acc, id) => acc + (activeWeights.skillBias[id] || 0), 0) / pk.cards.length;
+          return jobFit + cardAvg;
+        },
+        temp
+      );
+      if (!pkg) break;
+      for (const cid of pkg.cards) {
+        if (chosen.size < slotCount) chosen.add(cid);
+      }
+      pkgPool.splice(pkgPool.indexOf(pkg), 1);
+    }
+
+    // 3. Fill remaining slots with high-value skills via learned skillBias + role diversity
+    const allEligible = DATA.NUMBERED_SKILLS.filter((s) => s.id !== "064" && !chosen.has(s.id));
+    const stapleBonus = new Set(["035", "091", "015", "092", "022", "056", "075", "095", "073", "100", "031", "032", "076", "096", "071", "082", "001"]);
+    while (chosen.size < slotCount && allEligible.length > 0) {
+      const picked = softmaxPick(
+        allEligible,
+        (s) => (activeWeights.skillBias[s.id] || 0) + (stapleBonus.has(s.id) ? 0.35 : 0),
+        temp
+      );
+      if (!picked) break;
+      chosen.add(picked.id);
+      const idx = allEligible.indexOf(picked);
+      if (idx >= 0) allEligible.splice(idx, 1);
+    }
+
+    return {
+      jobId: pickedJob.id,
+      jobName: pickedJob.name,
+      skills: [...chosen]
+    };
   }
 
   // --- Setup / Draft / Mulligan Automation ---
@@ -573,6 +682,14 @@ window.MYOCT_AI = (function () {
     const normalJobs = DATA.JOBS.filter((j) => !j.verifyOnly);
 
     if (isFree || isLawless) {
+      if (presetId === "ai_auto") {
+        const built = buildRlDeck(isLawless ? 10 : 5, difficulty);
+        episodeBuiltDecks[npcIdx] = { jobId: built.jobId, skills: built.skills };
+        ENG.selectJob(state, npcIdx, built.jobId);
+        ENG.setDraftSkills(state, npcIdx, built.skills);
+        ENG.setPlayerReady(state, npcIdx, true, opts.npcName || `🧠 AI構築(${built.jobName})`);
+        return;
+      }
       const pool = getNpcDecks(isLawless ? "lawless" : "free");
       let deck = null;
       if (presetId && presetId !== "random") {
@@ -702,6 +819,7 @@ window.MYOCT_AI = (function () {
     chooseAction,
     recordMatchOutcome,
     autoSetupNpc,
+    buildRlDeck,
     chooseDraftPick,
     trainSelfPlay
   };

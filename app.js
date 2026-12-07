@@ -140,7 +140,7 @@
       const sel = $(selId);
       if (!sel) continue;
       const prev = sel.value;
-      sel.innerHTML = `<option value="random">🎲 ランダム（保存済み編成から自動）</option>`;
+      sel.innerHTML = `<option value="ai_auto">🧠 AI自動構築（強化学習オリジナル編成）</option><option value="random">🎲 ランダム（保存済み編成から自動）</option>`;
       for (const d of decks) {
         const opt = document.createElement("option");
         opt.value = d.id;
