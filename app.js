@@ -120,7 +120,7 @@
     easy: "🟢 初級（ルーキー）：使えるスキルや回復を素直にランダム寄りで選択します。ルール練習や新編成の試し撃ちに最適です。",
     normal: "🟡 中級（タクティシャン）：1手先の期待値計算・キルライン判定・［即効］連鎖を使って堅実に立ち回るバランス型NPCです。",
     rl: "🔴 上級（NN 5,249パラ・12万戦）：48入力・5,249パラメータのMLPと2手先相手反撃読みを搭載。12万戦（NN 11.5万戦）のリーグ自己対戦で完成域に達した強力AIです。",
-    supreme: "🟣 最上級（拡張NN 23,377パラ＋MCTS）：48→128→96→48→1の4層LeakyReLU大型ニューラルネット＋UCB1モンテカルロ木探索（MCTS）＋2手先反撃読みを搭載。上級(12万戦)ともリーグ対戦して進化する究極モデルです。"
+    supreme: "🟣 最上級（拡張NN 23,361パラ＋MCTS）：48→128→96→48→1の4層LeakyReLU大型ニューラルネット＋UCB1モンテカルロ木探索（MCTS）＋2手先反撃読みを搭載。上級(12万戦)ともリーグ対戦して進化する究極モデルです。"
   };
 
   function updateNpcDiffDescUi() {
@@ -1684,7 +1684,7 @@
       try {
         if (isSupreme && AI.trainSupremeLeagueAsync) {
           await AI.trainSupremeLeagueAsync(100, (done, total) => {
-            statsEl.textContent = `⚡ 最上級(23,377パラ) リーグ自己対戦中... ${done} / ${total}戦`;
+            statsEl.textContent = `⚡ 最上級(23,361パラ) リーグ自己対戦中... ${done} / ${total}戦`;
           });
         } else if (AI.trainSelfPlayAsync) {
           await AI.trainSelfPlayAsync(100, (done, total) => {
@@ -1728,7 +1728,7 @@
         const obj = JSON.parse(await file.text());
         if (obj && obj.deepMlp && AI.importSupremeWeights && AI.importSupremeWeights(obj)) {
           updateNpcRlStatsUi();
-          alert(`最上級(23,377パラ)の重みを読み込みました！（学習数: ${obj.deepMlp.episodes || 0}戦）`);
+          alert(`最上級(23,361パラ)の重みを読み込みました！（学習数: ${obj.deepMlp.episodes || 0}戦）`);
           return;
         }
         if (!AI.importWeights(obj)) {

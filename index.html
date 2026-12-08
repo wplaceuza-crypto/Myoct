@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261208a" />
+  <link rel="stylesheet" href="style.css?v=20261208b" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -114,7 +114,7 @@
             <div class="random-match-head">
               <div>
                 <h3>🤖 NPCと対戦（強化学習ソロモード）</h3>
-                <p class="muted small">初級／中級／強化学習RLのNPCと対戦（自由編成・無法では保存済みガチ／クソ編成を指定可能）。</p>
+                <p class="muted small">初級／中級／上級NN（12万戦）／最上級NN＋MCTS の4段階NPCと対戦（自由編成・無法ではAI自動構築や保存済み20編成を指定可能）。</p>
               </div>
               <button id="btn-npc-start" class="btn btn-primary">🤖 NPCと対戦開始</button>
             </div>
@@ -125,7 +125,7 @@
                   <option value="easy">🟢 初級（ルーキー）</option>
                   <option value="normal">🟡 中級（タクティシャン）</option>
                   <option value="rl">🔴 上級（NN 5,249パラ・12万戦）</option>
-                  <option value="supreme" selected>🟣 最上級（拡張NN 23,377パラ＋MCTS）</option>
+                  <option value="supreme" selected>🟣 最上級（拡張NN 23,361パラ＋MCTS）</option>
                 </select>
               </div>
               <div id="npc1-deck-wrap" class="npc-ctrl-item hidden">
@@ -142,8 +142,8 @@
               <span id="npc-rl-stats-text" class="muted small">🧠 RL学習状況：読込中...</span>
               <div class="btn-row" style="gap: 6px; flex-wrap: wrap;">
                 <button id="btn-npc-rl-train" class="btn btn-xs btn-secondary">⚡ リーグ自己対戦学習 (+100戦)</button>
-                <button id="btn-npc-rl-export" class="btn btn-xs btn-secondary" title="学習済み重みを ai_weights.json として保存">💾 重みJSON書き出し</button>
-                <button id="btn-npc-rl-import" class="btn btn-xs btn-ghost" title="ai_weights.json を読み込む">📂 重み読込</button>
+                <button id="btn-npc-rl-export" class="btn btn-xs btn-secondary" title="選択中モデルの学習済み重みを JSON として保存">💾 重みJSON書き出し</button>
+                <button id="btn-npc-rl-import" class="btn btn-xs btn-ghost" title="ai_weights.json / ai_weights_supreme.json を読み込む">📂 重み読込</button>
                 <input id="input-rl-weights-file" type="file" accept=".json,application/json" class="hidden" />
                 <button id="btn-npc-rl-reset" class="btn btn-xs btn-ghost">↺ 学習リセット</button>
               </div>
@@ -538,10 +538,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261208a"></script>
-  <script src="engine.js?v=20261208a"></script>
-  <script src="net.js?v=20261208a"></script>
-  <script src="ai.js?v=20261208a"></script>
-  <script src="app.js?v=20261208a"></script>
+  <script src="data.js?v=20261208b"></script>
+  <script src="engine.js?v=20261208b"></script>
+  <script src="net.js?v=20261208b"></script>
+  <script src="ai.js?v=20261208b"></script>
+  <script src="app.js?v=20261208b"></script>
 </body>
 </html>
