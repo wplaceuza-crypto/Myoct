@@ -930,6 +930,16 @@
     if (p.activeMoonlight) tags.push(`🌙 月光(ATK×1.3)`);
     if (p.windToFlowerTurns > 0) tags.push(`🌸 華には風と(速度-30%・残${p.windToFlowerTurns})`);
     if (p.cloudsToMoonTurns > 0) tags.push(`☁️ 月には叢雲(与ダメ-30%・残${p.cloudsToMoonTurns})`);
+    if (p.resurrectionStacks > 0) tags.push(`🔥 リザレクション×${p.resurrectionStacks}`);
+    if (p.revivalDanceActive) tags.push(`💃 復活の舞(ATK×1.8/DEF+3/SPD+50)`);
+    if (p.fujiDeathBonusActive) tags.push(`🗻 富士(次相手T死亡で+2)`);
+    if (p.jobId === "jester") {
+      const jf = p.jesterWeapon || "dagger";
+      const jLabel = jf === "dagger" ? "短剣(2×4)" : jf === "ball" ? "大玉(SPD+10/確-5)" : "大鎌(SPD+15/ATK+2)";
+      tags.push(`🤡 心器:${jLabel}`);
+    }
+    if (p.marionetteSlowTurns > 0) tags.push(`🧵 操り人形(速度×0.6・残${p.marionetteSlowTurns})`);
+    if (p.juggleActive) tags.push(`🎪 お手玉中(${p.juggleCount}回)`);
     if (p.healBlockTurns > 0) tags.push(`💀 回復無効(残${p.healBlockTurns})`);
     if (p.purityImmuneTurns > 0) tags.push(`🕊️ 聖潔(残${p.purityImmuneTurns})`);
     if (p.freeWillTurns > 0) tags.push(`🛡️ 自由意志(残${p.freeWillTurns})`);
@@ -1092,6 +1102,32 @@
     const dsBtn = $("btn-dragon-slayer-strike");
     dsBtn.classList.toggle("hidden", !(actor.dragonSlayerActive && actor.dragonSlayerStrikeReady));
     dsBtn.disabled = !isMyTurn;
+
+    const isJester = actor.jobId === "jester";
+    const curJForm = actor.jesterWeapon || "dagger";
+    const jDaggerBtn = $("btn-jester-dagger");
+    const jBallBtn = $("btn-jester-ball");
+    const jScytheBtn = $("btn-jester-scythe");
+    if (jDaggerBtn) {
+      jDaggerBtn.classList.toggle("hidden", !isJester || curJForm === "dagger");
+      jDaggerBtn.disabled = !isMyTurn;
+    }
+    if (jBallBtn) {
+      jBallBtn.classList.toggle("hidden", !isJester || curJForm === "ball");
+      jBallBtn.disabled = !isMyTurn;
+    }
+    if (jScytheBtn) {
+      jScytheBtn.classList.toggle("hidden", !isJester || curJForm === "scythe");
+      jScytheBtn.disabled = !isMyTurn;
+    }
+    const jSpinBtn = $("btn-juggle-spin");
+    if (jSpinBtn) {
+      jSpinBtn.classList.toggle("hidden", !actor.juggleActive);
+      const nextCnt = (actor.juggleCount || 0) + 1;
+      const canSpin = isMyTurn && (viewState.settings.verifyMode || actor.mana >= nextCnt);
+      jSpinBtn.disabled = !canSpin;
+      jSpinBtn.textContent = `🎪 球を回す (${actor.juggleCount || 0}→${nextCnt}回・T消費)`;
+    }
 
     // Top Row: Opponent (or P2) Cards
     renderOpponentCardRow($("opp-initial-cards"), [...opp.initialSlots].reverse());
@@ -2130,6 +2166,28 @@
       $("input-rp-text").value = "";
       handleIntent(ctrlIdx, { kind: "action", action: { type: "dragon_slayer_strike", targetIdx: getSelectedTargetIdx(ctrlIdx), rpText } });
     });
+
+    for (const [btnId, form] of [["btn-jester-dagger", "dagger"], ["btn-jester-ball", "ball"], ["btn-jester-scythe", "scythe"]]) {
+      const b = $(btnId);
+      if (b) {
+        b.addEventListener("click", () => {
+          const ctrlIdx = getActiveControlPlayerIdx();
+          const rpText = $("input-rp-text").value;
+          $("input-rp-text").value = "";
+          handleIntent(ctrlIdx, { kind: "action", action: { type: "jester_switch", form, rpText } });
+        });
+      }
+    }
+
+    const juggleSpinBtn = $("btn-juggle-spin");
+    if (juggleSpinBtn) {
+      juggleSpinBtn.addEventListener("click", () => {
+        const ctrlIdx = getActiveControlPlayerIdx();
+        const rpText = $("input-rp-text").value;
+        $("input-rp-text").value = "";
+        handleIntent(ctrlIdx, { kind: "action", action: { type: "juggle_spin", rpText } });
+      });
+    }
 
     $("btn-wait").addEventListener("click", () => {
       const ctrlIdx = getActiveControlPlayerIdx();

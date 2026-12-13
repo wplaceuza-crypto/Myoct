@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261213e" />
+  <link rel="stylesheet" href="style.css?v=20261213f" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -250,7 +250,7 @@
 
       <div id="setup-player-grid" class="setup-grid">
         <section class="panel">
-          <h3>1. 役職を選択（全15種）</h3>
+          <h3>1. 役職を選択（全17種）</h3>
           <div id="job-list" class="job-grid"></div>
         </section>
 
@@ -379,6 +379,18 @@
               </button>
               <button id="btn-dragon-slayer-strike" class="btn btn-accent action-trait-btn hidden">
                 🐉 龍殺し
+              </button>
+              <button id="btn-jester-dagger" class="btn btn-secondary btn-sm action-trait-btn hidden" title="道化の心器を短剣へ変化（自傷3固定ダメ・このターン通常攻撃不可）">
+                🗡 短剣へ変化
+              </button>
+              <button id="btn-jester-ball" class="btn btn-secondary btn-sm action-trait-btn hidden" title="道化の心器を大玉へ変化（自傷3固定ダメ・このターン通常攻撃不可）">
+                🔴 大玉へ変化
+              </button>
+              <button id="btn-jester-scythe" class="btn btn-secondary btn-sm action-trait-btn hidden" title="道化の心器を大鎌へ変化（自傷3固定ダメ・このターン通常攻撃不可）">
+                🩸 大鎌へ変化
+              </button>
+              <button id="btn-juggle-spin" class="btn btn-accent btn-sm action-trait-btn hidden" title="お手玉の球を回す（1ターン消費・解放時の効果+2）">
+                🎪 球を回す (+1回)
               </button>
               <button id="btn-wait" class="btn btn-ghost btn-sm action-wait-btn" title="行動せずターン終了">
                 ⏳ 終了
@@ -538,10 +550,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261213e"></script>
-  <script src="engine.js?v=20261213e"></script>
-  <script src="net.js?v=20261213e"></script>
-  <script src="ai.js?v=20261213e"></script>
-  <script src="app.js?v=20261213e"></script>
+  <script src="data.js?v=20261213f"></script>
+  <script src="engine.js?v=20261213f"></script>
+  <script src="net.js?v=20261213f"></script>
+  <script src="ai.js?v=20261213f"></script>
+  <script src="app.js?v=20261213f"></script>
 </body>
 </html>

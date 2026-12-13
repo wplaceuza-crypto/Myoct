@@ -273,6 +273,42 @@ window.MYOCT_DATA = (function () {
       initialSkills: ["init_wind_to_flower", "init_clouds_to_moon"]
     },
     {
+      id: "phoenix",
+      name: "不死鳥",
+      weapon: "爪",
+      icon: "🔥",
+      hp: 16,
+      atk: 6,
+      def: 0,
+      spd: 100,
+      acc: 25,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "リザレクション",
+      passiveDesc: "戦闘開始時に「リザレクション」を2付与。3ロルに1回「リザレクション」を+1。死亡時に1消費して最大体力を半分失い、体力全回復で復活する。",
+      initialSkills: ["init_revival_dance", "init_fuji"]
+    },
+    {
+      id: "jester",
+      name: "道化師",
+      weapon: "道化の心器",
+      icon: "🤡",
+      hp: 38,
+      atk: 6,
+      def: 0,
+      spd: 120,
+      acc: 35,
+      mana: 0,
+      normalHits: 4,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "道化の心＆心器可変",
+      passiveDesc: "初期スキル発動ごとに速度+2。武器は短剣(2ダメ×4回)／大玉(速度+10・確定-5%・1T後現在HP×0.3ダメ)／大鎌(速度+15・攻撃+2)に任意可変（変化ターンは通常攻撃不可・自傷3固定ダメ）。毎ターン終了時1d5で1ならランダム変化。",
+      initialSkills: ["init_marionette", "init_juggle"]
+    },
+    {
       id: "verify_dummy",
       name: "検証用ダミー",
       weapon: "サンドバッグ",
@@ -514,6 +550,50 @@ window.MYOCT_DATA = (function () {
       tags: [],
       isMelee: true,
       desc: "筆で相手を一薙ぎし、2ターン相手の最終与ダメージ-30%。"
+    },
+    {
+      id: "init_revival_dance",
+      no: "初期",
+      name: "復活の舞",
+      category: "buff",
+      categoryLabel: "自己強化",
+      cost: 3,
+      cd: 5,
+      tags: ["即効"],
+      desc: "「リザレクション」で復活したロルまたはその次のロルでのみ発動可能。このロルの間、攻撃力×1.8・防御力+3・速度+50。［即効］"
+    },
+    {
+      id: "init_fuji",
+      no: "初期",
+      name: "富士",
+      category: "buff",
+      categoryLabel: "自己強化",
+      cost: 0,
+      cd: 2,
+      tags: [],
+      desc: "2回、現在の「リザレクション」分の最大体力を失い「リザレクション」を1得る。次の相手のロルの間に死亡した場合、追加で「リザレクション」を2得る。"
+    },
+    {
+      id: "init_marionette",
+      no: "初期",
+      name: "操り人形",
+      category: "obstruction",
+      categoryLabel: "妨害スキル",
+      cost: 3,
+      cd: 4,
+      tags: [],
+      desc: "1d2を振り、1なら自身を、2なら相手を2ターンの間速度×0.6にする。"
+    },
+    {
+      id: "init_juggle",
+      no: "初期",
+      name: "お手玉",
+      category: "buff",
+      categoryLabel: "強化・妨害・回復",
+      cost: 0,
+      cd: 0,
+      tags: ["即効"],
+      desc: "発動後、任意で球を回し続ける（1回につき1ターン消費・解放時に継続回数分のマナ消費＆CT）。解放時1d3：①自身の攻撃＆速度+(1+2×回数)、②相手の速度-(10+2×回数)、③自身の最大体力＆現在HP+(2+2×回数)。［即効］（1ターン1回まで）"
     }
   ];
 
