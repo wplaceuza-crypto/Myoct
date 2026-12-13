@@ -485,8 +485,8 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "010", no: "010", name: "この身に 尋常の闇を", category: "attack", categoryLabel: "多段ATK・終幕",
-      cost: "half_mana", costLabel: "現マナ半分", cd: 0, tags: ["除去"],
-      desc: "［龍臨］状態になる。攻撃・スキル発動時に攻撃力+1の魔法追撃(確定50%)。毎自ロル前マナ3消費、払えないと解除＆不足×5の最大体力ダメージ。［除去］"
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "［龍臨］状態になる。攻撃・スキル発動時に攻撃力+1の魔法追撃(確定率+40%)。毎自ロル前マナ3消費、払えないと解除＆不足×5の最大体力ダメージ。［除去］"
     },
     {
       id: "011", no: "011", name: "死刑宣告", category: "attack", categoryLabel: "攻撃スキル",
@@ -575,7 +575,7 @@ window.MYOCT_DATA = (function () {
       id: "026", no: "026", name: "コズミックインカージョン", category: "attack", categoryLabel: "チャージ・範囲ATK",
       cost: 0, cd: 4, tags: [],
       flavor: "幾億の星の光が、重くお前にのしかかる。この力を扱えるものなら、やってみろ。",
-      desc: "即座にマナ+3＆3ロール間速度-20%し毎ロルマナ+1。マナ未使用で3獲得すると次の通常攻撃が「攻撃+マナ×1.3」魔法攻撃(確定:速度×マナ、最大70%)に強化。"
+      desc: "即座にマナ+3＆3ロール間速度-20%し毎ロルマナ+1。マナ未使用で3獲得すると次の通常攻撃が「攻撃+マナ×1.3」魔法攻撃(確定:速度×マナ、上限無し)に強化。"
     },
     {
       id: "027", no: "027", name: "万有引力の法則", category: "obstruction", categoryLabel: "妨害スキル",
@@ -723,13 +723,13 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "055", no: "055", name: "ブラッドハーレーの黄金列車", category: "attack", categoryLabel: "高威力ATK",
-      cost: 6, cd: 6, tags: [], isMelee: false,
-      desc: "攻撃力の300%の物理ダメージ。速度の影響を受けない固有確定率(初期0%、自身の毎ロール+5%)で命中判定を行う。"
+      cost: 6, cd: 4, tags: [], isMelee: false,
+      desc: "攻撃力の300%の物理ダメージ。速度の影響を受けない固有確定率(初期0%、自身の毎ロール+10%)で命中判定を行う。"
     },
     {
       id: "056", no: "056", name: "ヘイヴンの貪食/ヘリオンの拒食", category: "defense", categoryLabel: "変幻・防衛",
-      cost: 0, cd: 2, tags: ["即効"],
-      desc: "貪食(マナ+2・体力+3)⇄拒食(次ターン開始時まで防御+1・被ダメ-20%)が交互に変化。一巡ごとにCT+1。［即効］"
+      cost: 0, cd: 1, tags: ["即効"],
+      desc: "貪食(マナ+2・体力+3)⇄拒食(次ターン開始時まで防御+2・被ダメ-30%)が交互に変化。一巡ごとにCT+1。［即効］"
     },
     {
       id: "057", no: "057", name: "シュレーディンガーの魔法少女", category: "buff", categoryLabel: "終幕・マナ獲得",
@@ -738,8 +738,8 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "058", no: "058", name: "聖潔", category: "defense", categoryLabel: "デバフ解除",
-      cost: 0, cd: 3, tags: [],
-      desc: "マナ+1＆自身のデバフ全解除＆次ターン開始時まで相手からのマイナス効果無効。使用するたび自身の被ダメージが永続で+1。"
+      cost: 0, cd: 3, tags: ["即効"],
+      desc: "マナ+1＆自身のデバフ全解除＆次ターン開始時まで相手からのマイナス効果無効。使用するたび自身の被ダメージが永続で+1。［即効］"
     },
     {
       id: "059", no: "059", name: "エントロピー増大の法則", category: "special", categoryLabel: "自動・法則",
@@ -750,7 +750,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "060", no: "060", name: "地獄門・ゴートゥヘル", category: "attack", categoryLabel: "開門・持続ATK",
       cost: 3, cd: 0, tags: ["除去"],
-      desc: "開門後、毎自ロール時にマナ2を消費し相手に確定率100%で1固定ダメージ。マナ0で終了。［除去］"
+      desc: "開門後、毎自ロール時にマナ2を消費し相手に確定率100%で2固定ダメージ。マナ0で終了。［除去］"
     },
     {
       id: "061", no: "061", name: "飾り物の自由意志", category: "defense", categoryLabel: "防御スキル",
@@ -760,8 +760,8 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "062", no: "062", name: "コールオブサイレンス", category: "obstruction", categoryLabel: "静寂",
-      cost: 5, cd: 3, tags: [],
-      desc: "次ターン開始時まで、自分も相手も全てのスキルを発動できなくなる。"
+      cost: 4, cd: 3, tags: [],
+      desc: "次ターン開始時まで全員スキルを発動できなくなる。20マナ以上あるなら［即効］を得て「ロードオブサイレンス」に変化し、3ターン［静寂の諸王］（毎ターン全員のスキル発動禁止＆確定率+15%・速度+10・攻撃力+1）を得る。"
     },
     {
       id: "063", no: "063", name: "非ユークリッド幾何学", category: "obstruction", categoryLabel: "妨害スキル",
@@ -935,8 +935,8 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "096", no: "096", name: "ドラゴンスレイヤー", category: "buff", categoryLabel: "自己強化・武装",
-      cost: 6, cd: 0, tags: ["即効", "除去"],
-      desc: "［大斧槍］を装備し攻撃力8の1回攻撃（通常攻撃にCT1付与）。何もせずターンを終了した次ターンに［龍殺し］（防御無視10ダメージ・体力6未満なら必中）が使用可能。［即効］［除去］"
+      cost: 10, cd: 0, tags: ["即効", "除去"],
+      desc: "［大斧槍］を装備し攻撃力8の1回攻撃（通常攻撃にCT1付与）。何もせずターン終了時シールド+4＆次ターン［龍殺し］（防御無視10ダメ・シールド2以上で必中・与ダメ分シールド獲得）が使用可能。［即効］［除去］"
     },
     {
       id: "097", no: "097", name: "日蝕", category: "obstruction", categoryLabel: "妨害スキル",

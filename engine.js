@@ -182,6 +182,7 @@ window.MYOCT_ENGINE = (function () {
       purityTakenPenalty: 0,
       freeWillTurns: 0,
       silenceTurns: 0,
+      lordOfSilenceTurns: 0, // 062 ロードオブサイレンス［静寂の諸王］
       nonEuclideanTurns: 0,
       entropyMult: 1,
       // Skills
@@ -639,10 +640,10 @@ window.MYOCT_ENGINE = (function () {
   function getEffectiveStats(p) {
     const ignoreDebuffs = p.frankensteinActiveTurns > 0;
 
-    let atk = (p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.atk) + p.thisRollAtkBuff;
-    let def = p.def + (p.hellionDefActive ? 1 : 0) + (p.godsWarriorActive ? 1 : 0);
-    let spd = p.spd + p.thisRollSpdBuff;
-    let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50);
+    let atk = (p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.atk) + p.thisRollAtkBuff + (p.lordOfSilenceTurns > 0 ? 1 : 0);
+    let def = p.def + (p.hellionDefActive ? 2 : 0) + (p.godsWarriorActive ? 1 : 0);
+    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0);
+    let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50) + (p.lordOfSilenceTurns > 0 ? 15 : 0);
 
     // 084 独裁政治 (passive while held in drawnSlots)
     const hasDictatorship = p.drawnSlots.some((s) => s.skillId === "084" && !s.exiled);
@@ -896,7 +897,7 @@ window.MYOCT_ENGINE = (function () {
 
     // 056 ヘリオンの拒食 (-20% final damage)
     if (!pierceAll && defender.hellionDefActive && dmg > 0) {
-      dmg = ceil(dmg * 0.8);
+      dmg = ceil(dmg * 0.7);
     }
     // 058 聖潔 penalty (+1 final damage per use)
     if (!isSelfSkill && defender.purityTakenPenalty > 0 && dmg > 0) {
@@ -1126,7 +1127,8 @@ window.MYOCT_ENGINE = (function () {
       () => { if (target.nextAttackBurnsMaxHp > 0) { target.nextAttackBurnsMaxHp = 0; return true; } return false; },
       () => { if (target.abyssalLightRegenTurns > 0) { target.abyssalLightRegenTurns = 0; return true; } return false; },
       () => { if (target.shineWaveTurns > 0) { target.shineWaveTurns = 0; return true; } return false; },
-      () => { if (target.shieldSpikeBonus > 0) { target.shieldSpikeBonus = 0; return true; } return false; }
+      () => { if (target.shieldSpikeBonus > 0) { target.shieldSpikeBonus = 0; return true; } return false; },
+      () => { if (target.lordOfSilenceTurns > 0) { target.lordOfSilenceTurns = 0; return true; } return false; }
     ];
 
     for (const fn of checks) {
@@ -1176,6 +1178,7 @@ window.MYOCT_ENGINE = (function () {
     if (target.manaGainBonus > 0) pool.push({ label: "マナの宝珠", run: () => { target.manaGainBonus = 0; } });
     if (target.abyssalLightRegenTurns > 0) pool.push({ label: "神淵の加護", run: () => { target.abyssalLightRegenTurns = 0; } });
     if (target.shineWaveTurns > 0) pool.push({ label: "シャインウェーブ", run: () => { target.shineWaveTurns = 0; } });
+    if (target.lordOfSilenceTurns > 0) pool.push({ label: "静寂の諸王", run: () => { target.lordOfSilenceTurns = 0; } });
     if (target.atk > baseJob.atk || target.thisRollAtkBuff > 0) pool.push({ label: "攻撃力強化", run: () => { target.atk = Math.min(target.atk, baseJob.atk); target.thisRollAtkBuff = 0; } });
     if (target.def > baseJob.def) pool.push({ label: "防御力強化", run: () => { target.def = baseJob.def; } });
     if (target.spd > baseJob.spd || target.thisRollSpdBuff > 0) pool.push({ label: "速度強化", run: () => { target.spd = Math.min(target.spd, baseJob.spd); target.thisRollSpdBuff = 0; } });
@@ -1190,7 +1193,7 @@ window.MYOCT_ENGINE = (function () {
     if (actor.dragonDescentStacks <= 0 || opp.hp <= 0) return;
     const aStats = getEffectiveStats(actor);
     for (let i = 0; i < actor.dragonDescentStacks && opp.hp > 0; i++) {
-      const hit = resolveAttackHit(state, actor, opp, { isMelee: false, overrideAcc: 50 }, notes);
+      const hit = resolveAttackHit(state, actor, opp, { isMelee: false, overrideAcc: aStats.acc + 40 }, notes);
       if (hit) {
         notes.push(`🐉 ［龍臨］追撃！`);
         applyDamage(state, opp, aStats.atk + 1, { isSkillDamage: true, attacker: actor }, notes);
@@ -1221,7 +1224,8 @@ window.MYOCT_ENGINE = (function () {
     if (def.id === "050" || def.id === "059" || def.id === "064" || def.id === "084" || def.id === "092") {
       return { ok: false, reason: "自動発動スキル" };
     }
-    if (p.silenceTurns > 0) return { ok: false, reason: "静寂中（スキル使用不可）" };
+    const lordSilenceActive = state.players.some((pl) => pl.hp > 0 && pl.lordOfSilenceTurns > 0 && (pl.index === playerIdx || canReceiveDebuff(p)));
+    if (p.silenceTurns > 0 || lordSilenceActive) return { ok: false, reason: "静寂中（スキル使用不可）" };
     if (slot.exiled) return { ok: false, reason: "［除外］中" };
     if (slot.cdRemaining > 0) return { ok: false, reason: `CT残り${slot.cdRemaining}ロル` };
 
@@ -1809,7 +1813,7 @@ window.MYOCT_ENGINE = (function () {
           actor.hellionDefActive = true;
           actor.heavenHellState = "heaven";
           actor.heavenHellCycles += 1;
-          notes.push(`🌑 ［ヘリオンの拒食］このターン防御+1＆被ダメ-20% → 次は［ヘイヴンの貪食］に変化！`);
+          notes.push(`🌑 ［ヘリオンの拒食］このターン防御+2＆被ダメ-30% → 次は［ヘイヴンの貪食］に変化！`);
         }
         break;
       }
@@ -1857,11 +1861,25 @@ window.MYOCT_ENGINE = (function () {
         actor.freeWillTurns += 3 + oh;
         notes.push(`🛡️ ${3 + oh}ロル間、確定率デバフ無効！`);
         break;
-      case "062":
-        actor.silenceTurns += 1 + oh;
-        opp.silenceTurns += 2 + oh;
-        notes.push(`🔇 コールオブサイレンス！次ターン開始時まで両者スキル発動不可！`);
+      case "062": {
+        if (actor._castLordOfSilence) {
+          actor._castLordOfSilence = false;
+          const dur = 3 + oh;
+          actor.lordOfSilenceTurns += dur;
+          notes.push(`👑 ［ロードオブサイレンス］発動！${dur}ターンの間［静寂の諸王］（毎ターン全員スキル禁止＆確定率+15%・速度+10・攻撃力+1）！`);
+        } else {
+          for (const pl of state.players) {
+            if (pl.hp <= 0) continue;
+            if (pl.index === actor.index) {
+              pl.silenceTurns += 1 + oh;
+            } else if (canReceiveDebuff(pl)) {
+              pl.silenceTurns += 2 + oh;
+            }
+          }
+          notes.push(`🔇 コールオブサイレンス！次ターン開始時まで全員スキル発動不可！`);
+        }
         break;
+      }
       case "063":
         actor.nonEuclideanTurns += 2 + oh;
         notes.push(`📐 ${2 + oh}ロル間、攻撃スキル外れ時に確定率×1.2で再判定！`);
@@ -2411,7 +2429,7 @@ window.MYOCT_ENGINE = (function () {
         actor.cosmicReady = false;
         if (!tryTriggerVoid(state, opp, notes, actionTitle)) {
           const dmgVal = aStats.atk + ceil(manaUsed * 1.3) + archerBonus + ninjaBonus;
-          const acc = Math.min(70, aStats.spd * manaUsed);
+          const acc = aStats.spd * manaUsed;
           const hitOk = resolveAttackHit(state, actor, opp, { isMelee: false, overrideAcc: acc, isAttackSkill: true }, notes);
           if (hitOk) {
             const res = applyDamage(state, opp, dmgVal, { isSkillDamage: true, attacker: actor }, notes);
@@ -2481,8 +2499,8 @@ window.MYOCT_ENGINE = (function () {
       actor.attackCountSinceJudge += 1;
       actionTitle = `龍殺し（096 ドラゴンスレイヤー）${targetTag}`;
       if (!tryTriggerVoid(state, opp, notes, "龍殺し")) {
-        const guaranteed = actor.hp < 6;
-        if (guaranteed) notes.push(`🐉 体力6未満のため［龍殺し］は必ず命中！`);
+        const guaranteed = actor.shield >= 2;
+        if (guaranteed) notes.push(`🐉 シールド2以上のため［龍殺し］は必ず命中！`);
         const hitOk = resolveAttackHit(state, actor, opp, { isMelee: true, guaranteed100: guaranteed, isAttackSkill: true }, notes);
         if (hitOk) {
           const archerBonus = actor.activeArcherCharge ? 4 : 0;
@@ -2492,7 +2510,11 @@ window.MYOCT_ENGINE = (function () {
             isSkillDamage: true,
             attacker: actor
           }, notes);
-          if (res.totalAfterDef > 0) applyOnHitJobPassives(actor, opp, res.hpDamage, res.totalAfterDef, false, false, notes);
+          if (res.totalAfterDef > 0) {
+            actor.shield += res.totalAfterDef;
+            notes.push(`🛡️ ［龍殺し］与ダメージ分シールド+${res.totalAfterDef}（現在:${actor.shield}）！`);
+            applyOnHitJobPassives(actor, opp, res.hpDamage, res.totalAfterDef, false, false, notes);
+          }
         }
       }
       triggerDragonFollowup(state, actor, opp, notes);
@@ -2500,7 +2522,8 @@ window.MYOCT_ENGINE = (function () {
       actionTitle = "様子を見る / 終了";
       if (actor.dragonSlayerActive && !actor.usedBonusActionThisRoll && !actor.bonusActionAvailable) {
         actor.dragonSlayerStrikePending = true;
-        notes.push(`🐉 ［大斧槍］力を溜めた！次ターン［龍殺し］が使用可能！`);
+        actor.shield += 4;
+        notes.push(`🐉 ［大斧槍］力を溜めた！シールド+4＆次ターン［龍殺し］が使用可能！`);
       }
     } else if (action.type === "skill") {
       const allSlots = [...actor.initialSlots, ...actor.drawnSlots];
@@ -2522,6 +2545,12 @@ window.MYOCT_ENGINE = (function () {
         actor.delayedSkills.push({ skillId: skillDef.id, turnsLeft: rawCost });
         notes.push(`⏳ ［魔刻変換］により ${rawCost} ロール後にマナ0で自動発動予約！`);
       } else {
+        // Check 062 ロードオブサイレンス transformation (>= 20 mana BEFORE spending cost)
+        const isLordOfSilence = skillDef.id === "062" && actor.mana >= 20;
+        actor._castLordOfSilence = isLordOfSilence;
+        if (isLordOfSilence) {
+          actionTitle = `062 ロードオブサイレンス`;
+        }
         // Spend mana (in verifyMode, mana is unlimited so it never decreases, while still tracking totalManaSpent)
         const cost = getSkillCost(actor, skillDef);
         if (cost > 0) {
@@ -2560,7 +2589,7 @@ window.MYOCT_ENGINE = (function () {
           notes.push(`🔥 ［放火］発動！最大体力を ${burnMax} 失った（最大体力:${actor.maxHp}）`);
         }
 
-        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive);
+        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence;
         if (isInstant) {
           if (actor.jobId === "sword_saint") {
             actor.atk += 1;
@@ -2903,6 +2932,7 @@ window.MYOCT_ENGINE = (function () {
     if (actor.interstellarSpdTurns > 0) actor.interstellarSpdTurns -= 1;
     if (actor.freeWillTurns > 0) actor.freeWillTurns -= 1;
     if (actor.nonEuclideanTurns > 0) actor.nonEuclideanTurns -= 1;
+    if (actor.lordOfSilenceTurns > 0) actor.lordOfSilenceTurns -= 1;
     actor.scytheDiscardPenalty = false;
 
     // 026 コズミックインカージョン end-of-roll mana charge
@@ -2936,7 +2966,7 @@ window.MYOCT_ENGINE = (function () {
     // 060 地獄門・ゴートゥヘル (stacks!)
     if (actor.hellGateStacks > 0 && state.phase === "battle") {
       const cost = 2 * actor.hellGateStacks;
-      const dmg = actor.hellGateStacks;
+      const dmg = 2 * actor.hellGateStacks;
       if (state.settings.verifyMode || actor.mana >= cost) {
         if (!state.settings.verifyMode) actor.mana -= cost;
         actor.totalManaSpent += cost;
@@ -3050,7 +3080,7 @@ window.MYOCT_ENGINE = (function () {
         text: `🕳️ ［092 虚無］ペナルティ：マナ-1（戦闘開始${actor.turn}/3ターン目）`
       });
     }
-    actor.goldenTrainAcc = Math.min(100, actor.goldenTrainAcc + 5);
+    actor.goldenTrainAcc = Math.min(100, actor.goldenTrainAcc + 10);
 
     // Transition flags
     actor.attackedLastRoll = actor.attackedThisRoll;

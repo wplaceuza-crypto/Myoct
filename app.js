@@ -905,6 +905,7 @@
     if (p.flying) tags.push(`🦅 飛翔(通常攻撃回避)`);
     if (p.usedSacredPrayerLastRoll) tags.push(`🙏 祈り連携待機`);
     if (p.silenceTurns > 0) tags.push(`🔇 静寂(残${p.silenceTurns})`);
+    if (p.lordOfSilenceTurns > 0) tags.push(`👑 静寂の諸王(残${p.lordOfSilenceTurns})`);
     if (p.healBlockTurns > 0) tags.push(`💀 回復無効(残${p.healBlockTurns})`);
     if (p.purityImmuneTurns > 0) tags.push(`🕊️ 聖潔(残${p.purityImmuneTurns})`);
     if (p.freeWillTurns > 0) tags.push(`🛡️ 自由意志(残${p.freeWillTurns})`);
