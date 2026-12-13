@@ -291,42 +291,6 @@ window.MYOCT_DATA = (function () {
       initialSkills: ["init_revival_dance", "init_fuji"]
     },
     {
-      id: "jester",
-      name: "道化師",
-      weapon: "道化の心器",
-      icon: "🤡",
-      hp: 38,
-      atk: 6,
-      def: 0,
-      spd: 120,
-      acc: 35,
-      mana: 0,
-      normalHits: 4,
-      isRanged: false,
-      ignoreDef: 0,
-      passiveName: "道化の心＆心器可変",
-      passiveDesc: "初期スキル発動ごとに速度+2。武器は短剣(2ダメ×4回)／大玉(速度+10・確定-5%・1T後現在HP×0.3ダメ)／大鎌(速度+15・攻撃+2)に任意可変（変化ターンは通常攻撃不可・自傷3固定ダメ）。毎ターン終了時1d5で1ならランダム変化。",
-      initialSkills: ["init_marionette", "init_juggle"]
-    },
-    {
-      id: "manhunter",
-      name: "人狩り",
-      weapon: "大剣と短剣",
-      icon: "🩸",
-      hp: 35,
-      atk: 6,
-      def: 1,
-      spd: 120,
-      acc: 35,
-      mana: 0,
-      normalHits: 2,
-      isRanged: false,
-      ignoreDef: 0,
-      passiveName: "人狩り",
-      passiveDesc: "通常攻撃は1段目6・2段目4の2連撃。ダメージを与えるたび相手に［出血］を20付与し、100到達で現在体力の30%（切り上げ）を失わせる。",
-      initialSkills: ["init_fatal_stance", "init_fatal_sword"]
-    },
-    {
       id: "verify_dummy",
       name: "検証用ダミー",
       weapon: "サンドバッグ",
@@ -590,51 +554,6 @@ window.MYOCT_DATA = (function () {
       cd: 2,
       tags: [],
       desc: "2回、現在の「リザレクション」分の最大体力を失い「リザレクション」を1得る。次の相手のロルの間に死亡した場合、追加で「リザレクション」を2得る。"
-    },
-    {
-      id: "init_marionette",
-      no: "初期",
-      name: "操り人形",
-      category: "obstruction",
-      categoryLabel: "妨害スキル",
-      cost: 3,
-      cd: 4,
-      tags: [],
-      desc: "1d2を振り、1なら自身を、2なら相手を2ターンの間速度×0.6にする。"
-    },
-    {
-      id: "init_juggle",
-      no: "初期",
-      name: "お手玉",
-      category: "buff",
-      categoryLabel: "強化・妨害・回復",
-      cost: 0,
-      cd: 0,
-      tags: ["即効"],
-      desc: "発動後、任意で球を回し続ける（1回につき1ターン消費・解放時に継続回数分のマナ消費＆CT）。解放時1d3：①自身の攻撃＆速度+(1+2×回数)、②相手の速度-(10+2×回数)、③自身の最大体力＆現在HP+(2+2×回数)。［即効］（1ターン1回まで）"
-    },
-    {
-      id: "init_fatal_stance",
-      no: "初期",
-      name: "致命の構え",
-      category: "buff",
-      categoryLabel: "強化スキル",
-      cost: 0,
-      cd: 3,
-      tags: [],
-      desc: "［構え］となり、ダメージを受けた時［構え］を失い攻撃者に通常攻撃を1回行う。［構え］中、速度+30・防御+1。"
-    },
-    {
-      id: "init_fatal_sword",
-      no: "初期",
-      name: "致命の剣",
-      category: "attack",
-      categoryLabel: "攻撃スキル",
-      cost: 0,
-      cd: 3,
-      tags: [],
-      isMelee: true,
-      desc: "4のダメージを3回与えて、それぞれ［出血］を15蓄積させる。［構え］があるなら、それを失い［即効］を得る。"
     }
   ];
 

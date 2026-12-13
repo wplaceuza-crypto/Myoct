@@ -902,7 +902,6 @@ window.MYOCT_AI = (function () {
     const canNormal =
       me.blindTurns <= 0 &&
       me.coldSleepTurns <= 0 &&
-      !me.jesterSwitchedThisTurn &&
       !(me.dragonSlayerActive && me.dragonSlayerNormalCd > 0);
     if (canNormal) {
       for (const o of livingOpps) {
@@ -918,19 +917,6 @@ window.MYOCT_AI = (function () {
 
     if (me.jobId === "archer" && !me.pendingArcherCharge && !me.activeArcherCharge) {
       actions.push({ type: "archer_draw", targetIdx: primaryTarget, skillId: "_archer_draw" });
-    }
-
-    if (me.jobId === "jester" && !me.jesterSwitchedThisTurn && me.hp > 6) {
-      const curForm = me.jesterWeapon || "dagger";
-      for (const form of ["dagger", "ball", "scythe"]) {
-        if (form !== curForm) {
-          actions.push({ type: "jester_switch", form, targetIdx: primaryTarget, skillId: `_jester_${form}` });
-        }
-      }
-    }
-
-    if (me.juggleActive && (sanState.settings.verifyMode || me.mana >= (me.juggleCount || 0) + 1) && (me.juggleCount || 0) < 4) {
-      actions.push({ type: "juggle_spin", targetIdx: primaryTarget, skillId: "_juggle_spin" });
     }
 
     const allSlots = [...(me.initialSlots || []), ...(me.drawnSlots || [])];
@@ -1119,11 +1105,6 @@ window.MYOCT_AI = (function () {
     if (action.type === "normal_attack") return `${opp ? opp.name + "へ" : ""}通常攻撃を仕掛けた！`;
     if (action.type === "dragon_slayer_strike") return `🐉 龍殺しの一撃を放つ！`;
     if (action.type === "archer_draw") return `🏹 静かに弦を引き絞った…`;
-    if (action.type === "jester_switch") {
-      const fMap = { dagger: "短剣", ball: "大玉", scythe: "大鎌" };
-      return `🤡 道化の心器を［${fMap[action.form] || action.form}］へ変化させた！`;
-    }
-    if (action.type === "juggle_spin") return `🎪 お手玉の球を鮮やかに回し続ける！`;
     if (action.type === "wait") return me && me.dragonSlayerActive ? `🐉 龍殺しの構えで様子を見た…` : `状況を窺っている…`;
     const def = DATA.getSkill(action.skillId);
     return def ? `「${def.name}」を発動！` : `スキルを発動！`;
@@ -1328,11 +1309,9 @@ window.MYOCT_AI = (function () {
     { name: "終幕神淵コントロール", jobs: ["priest", "warrior", "sage"], cards: ["099", "015", "092"] },
     { name: "双剣龍殺し速攻", jobs: ["sword_saint", "fighter", "ninja", "assassin"], cards: ["077", "096", "022"] },
     { name: "幽閉デバフ地獄", jobs: ["imprisoner", "priest", "sage"], cards: ["091", "040", "099", "019"] },
-    { name: "人狩り出血連撃", jobs: ["manhunter", "assassin", "ninja"], cards: ["010", "077", "100", "035"] },
     { name: "不死鳥リザレクション", jobs: ["phoenix", "vampire", "priest"], cards: ["071", "017", "102", "095"] },
     { name: "獣人超火力ラッシュ", jobs: ["beastman", "warrior", "sword_saint"], cards: ["001", "079", "104", "020"] },
-    { name: "道化師心器トリック", jobs: ["jester", "ninja", "gunman"], cards: ["035", "058", "100", "104"] },
-    { name: "近衛盾ガード制御", jobs: ["knight", "warrior", "imprisoner", "manhunter"], cards: ["104", "012", "024", "101"] }
+    { name: "近衛盾ガード制御", jobs: ["knight", "warrior", "imprisoner"], cards: ["104", "012", "024", "101"] }
   ];
 
   function softmaxPick(items, scoreFn, temp = 0.45) {

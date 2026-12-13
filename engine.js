@@ -150,15 +150,6 @@ window.MYOCT_ENGINE = (function () {
       revivedWindowTurns: 0, // 不死鳥「復活の舞」発動可能ウィンドウ
       revivalDanceActive: false, // 不死鳥「復活の舞」このロル中
       fujiDeathBonusActive: false, // 不死鳥「富士」次相手ロル中死亡で+2
-      jesterWeapon: null, // 道化師 "dagger" | "ball" | "scythe"
-      jesterSwitchedThisTurn: false, // 道化師 変化ターン通常攻撃不可
-      jesterBallPending: [], // 道化師 大玉バウンド遅延ダメージ [{targetIdx, turns}]
-      marionetteSlowTurns: 0, // 道化師「操り人形」速度×0.6
-      juggleActive: false, // 道化師「お手玉」継続中
-      juggleCount: 0, // 道化師「お手玉」継続回数
-      juggleUsedThisTurn: false, // 道化師「お手玉」1ターン1回制限
-      bleedGauge: 0, // 人狩り［出血］ゲージ(100で現在HP30%喪失)
-      fatalStanceActive: false, // 人狩り［致命の構え］(SPD+30/DEF+1・被弾反撃)
       activeLockonStacks: 0,
       pendingLockonStacks: 0,
       activeArcherCharge: false,
@@ -541,10 +532,6 @@ window.MYOCT_ENGINE = (function () {
       if (p.jobId === "phoenix") {
         p.resurrectionStacks = 2;
       }
-      // 道化師 passive: start with 短剣 form
-      if (p.jobId === "jester") {
-        p.jesterWeapon = "dagger";
-      }
     }
 
     const withTie = state.players.map((p) => ({ idx: p.index, spd: p.spd, r: Math.random() }));
@@ -599,25 +586,6 @@ window.MYOCT_ENGINE = (function () {
     actor.fujiDeathBonusActive = false;
     if (actor.purityImmuneTurns > 0) actor.purityImmuneTurns -= 1;
     if (actor.silenceTurns > 0) actor.silenceTurns -= 1;
-
-    // 道化師 大玉バウンド delayed damage (1 turn after attack -> current HP × 0.3)
-    if (actor.jesterBallPending && actor.jesterBallPending.length > 0) {
-      const nextPending = [];
-      for (const bp of actor.jesterBallPending) {
-        bp.turns -= 1;
-        if (bp.turns <= 0) {
-          const bTarget = getTargetOpponent(state, actorIdx, bp.targetIdx);
-          if (bTarget && bTarget.hp > 0 && actor.hp > 0) {
-            const bDmg = ceil(actor.hp * 0.3);
-            startNotes.push(`🔴 ［道化の心器・大玉］バウンド炸裂！現在HP×0.3（${bDmg}）ダメージ！`);
-            applyDamage(state, bTarget, bDmg, { isSkillDamage: false, attacker: actor }, startNotes);
-          }
-        } else {
-          nextPending.push(bp);
-        }
-      }
-      actor.jesterBallPending = nextPending;
-    }
 
     // 093 隕星の飛翼［飛翔］ends at start of next turn; first-time drop deals 6 damage
     if (actor.flying) {
@@ -702,13 +670,10 @@ window.MYOCT_ENGINE = (function () {
   function getEffectiveStats(p) {
     const ignoreDebuffs = p.frankensteinActiveTurns > 0;
 
-    const hasWeaponOverride = p.godsWarriorActive || p.dragonSlayerActive || p.emperorGuardActive || p.scytheActive || p.phantomTwinActive;
-    const jesterForm = (!hasWeaponOverride && p.jobId === "jester") ? (p.jesterWeapon || "dagger") : null;
-    const baseAtkVal = p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.emperorGuardActive ? 6 : (jesterForm === "dagger" ? Math.max(1, 2 + (p.atk - 6)) : p.atk);
-    let atk = baseAtkVal + p.thisRollAtkBuff + (p.lordOfSilenceTurns > 0 ? 1 : 0) + (jesterForm === "scythe" ? 2 : 0);
-    let def = p.def + (p.hellionDefActive ? 2 : 0) + (p.godsWarriorActive ? 1 : 0) + (p.revivalDanceActive ? 3 : 0) + (p.fatalStanceActive ? 1 : 0);
-    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0) + (p.emperorGuardActive ? 15 : 0) + (jesterForm === "ball" ? 10 : jesterForm === "scythe" ? 15 : 0) + (p.revivalDanceActive ? 50 : 0) + (p.fatalStanceActive ? 30 : 0);
-    let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50) + (p.lordOfSilenceTurns > 0 ? 15 : 0) + (jesterForm === "ball" ? -5 : 0);
+    let atk = (p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.emperorGuardActive ? 6 : p.atk) + p.thisRollAtkBuff + (p.lordOfSilenceTurns > 0 ? 1 : 0);
+    let def = p.def + (p.hellionDefActive ? 2 : 0) + (p.godsWarriorActive ? 1 : 0) + (p.revivalDanceActive ? 3 : 0);
+    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0) + (p.emperorGuardActive ? 15 : 0) + (p.revivalDanceActive ? 50 : 0);
+    let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50) + (p.lordOfSilenceTurns > 0 ? 15 : 0);
 
     // 084 独裁政治 (passive while held in drawnSlots)
     const hasDictatorship = p.drawnSlots.some((s) => s.skillId === "084" && !s.exiled);
@@ -743,7 +708,6 @@ window.MYOCT_ENGINE = (function () {
       if (p.solarEclipseTurns > 0 && p.solarEclipseSpdPenalty > 0) spd -= p.solarEclipseSpdPenalty;
       if (p.propagandaTurns > 0) spd = ceil(spd * 0.75);
       if (p.windToFlowerTurns > 0) spd = ceil(spd * 0.7);
-      if (p.marionetteSlowTurns > 0) spd = ceil(spd * 0.6);
       if (p.blazingFlameDebuffTurns > 0) spd = ceil(spd * 0.7);
       if (p.cosmicSlowStacks > 0) {
         spd = ceil(spd * Math.pow(0.8, p.cosmicSlowStacks));
@@ -1064,57 +1028,7 @@ window.MYOCT_ENGINE = (function () {
     }
 
     checkDeathAndRevives(state, defender.index, isSelfSkill, notes);
-
-    // 人狩り passive: +20 ［出血］ on every damage dealt
-    if (!isSelfSkill && dmg > 0 && attacker && attacker.jobId === "manhunter" && defender.hp > 0 && attacker.index !== defender.index) {
-      addBleed(state, defender, 20, notes);
-    }
-
-    // 人狩り［致命の構え］counter-attack on taking damage
-    if (!isSelfSkill && !opts.isCounter && dmg > 0 && defender.fatalStanceActive && defender.hp > 0 && attacker && attacker.hp > 0 && attacker.index !== defender.index) {
-      defender.fatalStanceActive = false;
-      notes.push(`⚔️ ${defender.name}の［致命の構え］発動！［構え］を消費して${attacker.name}へ通常攻撃で反撃！`);
-      const cJob = DATA.getJob(defender.jobId);
-      const cStats = getEffectiveStats(defender);
-      const hasOverride = defender.scytheActive || defender.godsWarriorActive || defender.dragonSlayerActive || defender.emperorGuardActive || defender.phantomTwinActive;
-      const cHits = (defender.scytheActive || defender.godsWarriorActive || defender.dragonSlayerActive || defender.emperorGuardActive) ? 1 : defender.phantomTwinActive ? 2 : (cJob ? cJob.normalHits || 1 : 1);
-      const cMelee = hasOverride ? true : !(cJob && cJob.isRanged);
-      let cTotalHp = 0;
-      let cTotalAfter = 0;
-      for (let h = 0; h < cHits && attacker.hp > 0; h++) {
-        const hitOk = resolveAttackHit(state, defender, attacker, { isMelee: cMelee }, notes);
-        if (hitOk) {
-          const hitAtk = (!hasOverride && defender.jobId === "manhunter" && h === 1) ? Math.max(1, cStats.atk - 2) : cStats.atk;
-          const cres = applyDamage(state, attacker, hitAtk, {
-            ignoreDef: cJob ? cJob.ignoreDef || 0 : 0,
-            isSkillDamage: false,
-            attacker: defender,
-            isCounter: true
-          }, notes);
-          cTotalHp += cres.hpDamage;
-          cTotalAfter += cres.totalAfterDef;
-        }
-      }
-      if (cTotalAfter > 0) {
-        applyOnHitJobPassives(defender, attacker, cTotalHp, cTotalAfter, true, false, notes);
-      }
-    }
-
     return { totalAfterDef: dmg, hpDamage, shieldAbsorbed };
-  }
-
-  function addBleed(state, defender, amount, notes) {
-    if (!defender || defender.hp <= 0 || amount <= 0) return;
-    if (!canReceiveDebuff(defender)) return;
-    defender.bleedGauge = (defender.bleedGauge || 0) + amount;
-    notes.push(`🩸 ${defender.name}に［出血］+${amount}（計${defender.bleedGauge}/100）`);
-    while (defender.bleedGauge >= 100 && defender.hp > 0) {
-      defender.bleedGauge -= 100;
-      const loss = ceil(defender.hp * 0.3);
-      defender.hp = Math.max(0, defender.hp - loss);
-      notes.push(`🩸💥 ［出血］100到達！${defender.name}は現在体力30%（${loss}）を失った！（体力:${defender.hp}）`);
-      checkDeathAndRevives(state, defender.index, false, notes);
-    }
   }
 
   function resolveAttackHit(state, attacker, defender, opts, notes) {
@@ -1395,12 +1309,6 @@ window.MYOCT_ENGINE = (function () {
     if (def.id === "init_revival_dance" && p.revivedWindowTurns <= 0) {
       return { ok: false, reason: "リザレクション復活ロルまたは次ロルのみ発動可" };
     }
-    if (def.id === "init_juggle") {
-      if (p.juggleUsedThisTurn) return { ok: false, reason: "お手玉は1ターンに1度のみ" };
-      if (p.juggleActive && !state.settings.verifyMode && p.mana < p.juggleCount) {
-        return { ok: false, reason: `解放マナ不足(必要:${p.juggleCount})` };
-      }
-    }
     if (def.id === "007") {
       const hasReloadable = [...p.initialSlots, ...p.drawnSlots].some(
         (s) => s.exiled && !p.reloadedIds.includes(s.skillId)
@@ -1442,12 +1350,6 @@ window.MYOCT_ENGINE = (function () {
     const archerBonus = actor.activeArcherCharge ? 4 : 0;
     const ninjaBonus = getNinjaSpeedBonus(actor, opp);
     const isBasicSkill = slot ? slot.isInitial : false;
-
-    // 道化師 passive: 道化の心 (+2 SPD whenever an initial skill is activated)
-    if (actor.jobId === "jester" && isBasicSkill && !isCopied) {
-      actor.spd += 2;
-      notes.push(`🤡 ［道化の心］速度+2！（現在:${actor.spd}）`);
-    }
 
     const dealSkillAttack = (baseDmg, hits = 1, opts = {}) => {
       actor.attackedThisRoll = true;
@@ -1634,84 +1536,6 @@ window.MYOCT_ENGINE = (function () {
         if (actor.hp > 0) {
           actor.fujiDeathBonusActive = true;
           notes.push(`🗻 次の相手ロル中に死亡すると追加で「リザレクション」+2！`);
-        }
-        break;
-      }
-      case "init_marionette": {
-        const r = randInt(1, 2);
-        if (r === 1) {
-          const dur = 2 + oh;
-          actor.marionetteSlowTurns += dur;
-          notes.push(`🧵 ［操り人形］1d2→[1] ${actor.name}は${dur}ターンの間、速度×0.6！`);
-        } else if (canReceiveDebuff(opp)) {
-          const dur = 2 + oh + db;
-          opp.marionetteSlowTurns += dur;
-          notes.push(`🧵 ［操り人形］1d2→[2] ${opp.name}は${dur}ターンの間、速度×0.6！`);
-        } else {
-          notes.push(`🧵 ［操り人形］1d2→[2] ${opp.name}はデバフを無効化した！`);
-        }
-        break;
-      }
-      case "init_juggle": {
-        actor.juggleUsedThisTurn = true;
-        if (!actor.juggleActive) {
-          actor.juggleActive = true;
-          actor.juggleCount = 0;
-          notes.push(`🎪 ［お手玉］開始！（「球を回す」でターン消費＆回数+1、次にお手玉を押すと現在回数で解放）`);
-        } else {
-          const cnt = actor.juggleCount;
-          actor.juggleActive = false;
-          actor.juggleCount = 0;
-          if (cnt > 0) {
-            if (!state.settings.verifyMode) actor.mana = Math.max(0, actor.mana - cnt);
-            actor.totalManaSpent += cnt;
-            if (actor.cosmicTurns > 0) actor.cosmicManaSpent = true;
-            if (slot) slot.cdRemaining = cnt + oh;
-          }
-          const r = randInt(1, 3);
-          const bonus = cnt * 2;
-          if (r === 1) {
-            const val = 1 + bonus + oh;
-            if (canReceiveBuff(actor)) {
-              actor.atk += val;
-              actor.spd += val;
-              notes.push(`🎪 ［お手玉］(${cnt}回・消費マナ${cnt}) 1d3→[1] 自身の攻撃力+${val}・速度+${val}！`);
-            }
-          } else if (r === 2) {
-            const val = 10 + bonus + oh;
-            if (canReceiveDebuff(opp)) {
-              opp.spd = Math.max(1, opp.spd - val);
-              notes.push(`🎪 ［お手玉］(${cnt}回・消費マナ${cnt}) 1d3→[2] ${opp.name}の速度-${val}！`);
-            } else {
-              notes.push(`🎪 ［お手玉］(${cnt}回) 1d3→[2] ${opp.name}はデバフを無効化した！`);
-            }
-          } else {
-            const val = 2 + bonus + oh;
-            actor.maxHp += val;
-            healPlayer(actor, val, notes);
-            notes.push(`🎪 ［お手玉］(${cnt}回・消費マナ${cnt}) 1d3→[3] 最大体力+${val}＆HP回復+${val}！`);
-          }
-        }
-        break;
-      }
-
-      case "init_fatal_stance": {
-        if (canReceiveBuff(actor)) {
-          actor.fatalStanceActive = true;
-          notes.push(`⚔️ ［致命の構え］発動！（速度+30・防御+1 / 被弾時に構えを失い通常攻撃で反撃）`);
-        }
-        break;
-      }
-      case "init_fatal_sword": {
-        if (actor.fatalStanceActive) {
-          actor.fatalStanceActive = false;
-          notes.push(`⚡ ［構え］を消費して［致命の剣］が［即効］化！`);
-        }
-        for (let h = 0; h < 3 && opp.hp > 0; h++) {
-          const res = dealSkillAttack(4 + oh, 1, { isMelee: true });
-          if (res.hitAny && opp.hp > 0) {
-            addBleed(state, opp, 15, notes);
-          }
         }
         break;
       }
@@ -2157,8 +1981,6 @@ window.MYOCT_ENGINE = (function () {
         actor.blindTurns = 0;
         actor.windToFlowerTurns = 0;
         actor.cloudsToMoonTurns = 0;
-        actor.marionetteSlowTurns = 0;
-        actor.bleedGauge = 0;
         actor.purityImmuneTurns += 1;
         actor.purityTakenPenalty += 1;
         notes.push(`🕊️ 聖潔！デバフ全解除＆次ターン開始時までマイナス効果無効（被ダメ+${actor.purityTakenPenalty}）`);
@@ -2733,7 +2555,6 @@ window.MYOCT_ENGINE = (function () {
     if (action.type === "normal_attack") {
       if (actor.blindTurns > 0) return { ok: false, error: "［失明］中のため通常攻撃できません。" };
       if (actor.coldSleepTurns > 0) return { ok: false, error: "［コールドスリープ］中のため通常攻撃できません。" };
-      if (actor.jesterSwitchedThisTurn) return { ok: false, error: "道化の心器を変化させたターンは通常攻撃できません。" };
       if (actor.dragonSlayerActive && actor.dragonSlayerNormalCd > 0) {
         return { ok: false, error: `［大斧槍］ペナルティ：通常攻撃CT残り${actor.dragonSlayerNormalCd}ターン` };
       }
@@ -2767,11 +2588,9 @@ window.MYOCT_ENGINE = (function () {
           }
         }
       } else {
-        const jForm = (!actor.scytheActive && !actor.godsWarriorActive && !actor.dragonSlayerActive && !actor.emperorGuardActive && !actor.phantomTwinActive && actor.jobId === "jester") ? (actor.jesterWeapon || "dagger") : null;
-        const jWeaponLabel = jForm === "dagger" ? "道化の心器・短剣" : jForm === "ball" ? "道化の心器・大玉" : jForm === "scythe" ? "道化の心器・大鎌" : job.weapon;
-        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.emperorGuardActive ? "近衛装備" : actor.phantomTwinActive ? "双剣" : jWeaponLabel}）${targetTag}`;
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.emperorGuardActive ? "近衛装備" : actor.phantomTwinActive ? "双剣" : job.weapon}）${targetTag}`;
         if (!tryTriggerVoid(state, opp, notes, actionTitle)) {
-          const hits = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.emperorGuardActive) ? 1 : actor.phantomTwinActive ? 2 : jForm ? (jForm === "dagger" ? 4 : 1) : (job.normalHits || 1);
+          const hits = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.emperorGuardActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
           const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.emperorGuardActive || actor.phantomTwinActive) ? true : !job.isRanged;
           const wingBonus = actor.thousandWingsAtkReady ? ceil(aStats.spd * 0.05) : 0;
           if (actor.thousandWingsAtkReady) actor.thousandWingsAtkReady = false;
@@ -2783,28 +2602,21 @@ window.MYOCT_ENGINE = (function () {
           let totalHp = 0;
           let totalAfter = 0;
 
-          if (jForm === "ball") {
-            actor.jesterBallPending.push({ targetIdx: opp.index, turns: 1 });
-            notes.push(`🔴 ［道化の心器・大玉］バウンド発射！1ターン後に現在HP×0.3ダメージ！`);
-          } else {
-            for (let h = 0; h < hits; h++) {
-              const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
-              if (hitOk) {
-                const extra = archerBonus + ninjaBonus + wingBonus + (h === 0 ? spikeBonus : 0);
-                const hasWepOverride = actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.emperorGuardActive || actor.phantomTwinActive;
-                const baseHitAtk = (!hasWepOverride && actor.jobId === "manhunter" && h === 1) ? Math.max(1, aStats.atk - 2) : aStats.atk;
-                const res = applyDamage(state, opp, baseHitAtk + extra, {
-                  ignoreDef: job.ignoreDef || 0,
-                  isSkillDamage: false,
-                  attacker: actor
-                }, notes);
-                totalHp += res.hpDamage;
-                totalAfter += res.totalAfterDef;
-              }
+          for (let h = 0; h < hits; h++) {
+            const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
+            if (hitOk) {
+              const extra = archerBonus + ninjaBonus + wingBonus + (h === 0 ? spikeBonus : 0);
+              const res = applyDamage(state, opp, aStats.atk + extra, {
+                ignoreDef: job.ignoreDef || 0,
+                isSkillDamage: false,
+                attacker: actor
+              }, notes);
+              totalHp += res.hpDamage;
+              totalAfter += res.totalAfterDef;
             }
-            if (totalAfter > 0) {
-              applyOnHitJobPassives(actor, opp, totalHp, totalAfter, true, false, notes);
-            }
+          }
+          if (totalAfter > 0) {
+            applyOnHitJobPassives(actor, opp, totalHp, totalAfter, true, false, notes);
           }
         }
       }
@@ -2857,28 +2669,6 @@ window.MYOCT_ENGINE = (function () {
         }
       }
       triggerDragonFollowup(state, actor, opp, notes);
-    } else if (action.type === "jester_switch") {
-      if (actor.jobId !== "jester") return { ok: false, error: "道化師専用行動です。" };
-      const validForms = ["dagger", "ball", "scythe"];
-      const form = action.form;
-      if (!validForms.includes(form)) return { ok: false, error: "無効な武器形態です。" };
-      if (actor.jesterWeapon === form) return { ok: false, error: "すでにその形態です。" };
-      const formLabels = { dagger: "短剣", ball: "大玉", scythe: "大鎌" };
-      actor.jesterWeapon = form;
-      actor.jesterSwitchedThisTurn = true;
-      actionTitle = `道化の心器変化（→${formLabels[form]}）`;
-      notes.push(`🤡 道化の心器を［${formLabels[form]}］へ変化！（このターン通常攻撃不可・自身に固定3ダメージ）`);
-      applyDamage(state, actor, 3, { fixedDamage: true, isSkillDamage: false, isSelfSkill: true }, notes);
-      endRollAfter = false;
-    } else if (action.type === "juggle_spin") {
-      if (!actor.juggleActive) return { ok: false, error: "お手玉継続中ではありません。" };
-      const nextCnt = actor.juggleCount + 1;
-      if (!state.settings.verifyMode && actor.mana < nextCnt) {
-        return { ok: false, error: `マナ不足（${nextCnt}回解放にはマナ${nextCnt}必要）` };
-      }
-      actor.juggleCount = nextCnt;
-      actionTitle = `お手玉：球を回す（累計${nextCnt}回）`;
-      notes.push(`🎪 球を回した！（継続回数:${nextCnt}回 / 解放時マナ消費:${nextCnt}・CT:${nextCnt}）`);
     } else if (action.type === "wait" || action.type === "pass") {
       actionTitle = "様子を見る / 終了";
       if (actor.dragonSlayerActive && !actor.usedBonusActionThisRoll && !actor.bonusActionAvailable) {
@@ -2955,8 +2745,7 @@ window.MYOCT_ENGINE = (function () {
         }
 
         const isWindCombo = skillDef.id === "init_wind_to_flower" && actor.usedCloudsToMoonLastRoll;
-        const isFatalSwordQuick = skillDef.id === "init_fatal_sword" && actor.fatalStanceActive;
-        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence || isWindCombo || isFatalSwordQuick;
+        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence || isWindCombo;
         if (isInstant) {
           if (actor.jobId === "sword_saint") {
             actor.atk += 1;
@@ -3169,8 +2958,6 @@ window.MYOCT_ENGINE = (function () {
         actor.blindTurns = 0;
         actor.windToFlowerTurns = 0;
         actor.cloudsToMoonTurns = 0;
-        actor.marionetteSlowTurns = 0;
-        actor.bleedGauge = 0;
         actor.kickAccDebuffTurns = 0;
         actor.chargedTurns = 0;
         actor.interstellarTurns = 0;
@@ -3299,25 +3086,13 @@ window.MYOCT_ENGINE = (function () {
     if (actor.blindTurns > 0) actor.blindTurns -= 1;
     if (actor.windToFlowerTurns > 0) actor.windToFlowerTurns -= 1;
     if (actor.cloudsToMoonTurns > 0) actor.cloudsToMoonTurns -= 1;
-    if (actor.marionetteSlowTurns > 0) actor.marionetteSlowTurns -= 1;
     if (actor.revivedWindowTurns > 0) actor.revivedWindowTurns -= 1;
     actor.revivalDanceActive = false;
-    actor.jesterSwitchedThisTurn = false;
-    actor.juggleUsedThisTurn = false;
 
     // 不死鳥 passive: every 3 rolls, gain 1 リザレクション
     if (actor.jobId === "phoenix" && actor.hp > 0 && actor.turn > 0 && actor.turn % 3 === 0) {
       actor.resurrectionStacks += 1;
       endNotes.push(`🔥 ［不死鳥］3ロル経過により「リザレクション」+1（計${actor.resurrectionStacks}）！`);
-    }
-
-    // 道化師 passive: at end of each turn, roll 1d5; on 1, randomly change weapon form
-    if (actor.jobId === "jester" && actor.hp > 0 && randInt(1, 5) === 1) {
-      const others = ["dagger", "ball", "scythe"].filter((f) => f !== (actor.jesterWeapon || "dagger"));
-      const picked = others[randInt(0, others.length - 1)];
-      const formLabels = { dagger: "短剣", ball: "大玉", scythe: "大鎌" };
-      actor.jesterWeapon = picked;
-      endNotes.push(`🤡 1d5→[1] 道化の心器がランダムに［${formLabels[picked]}］へ変化！`);
     }
     if (actor.kickAccDebuffTurns > 0) actor.kickAccDebuffTurns -= 1;
     if (actor.chargedTurns > 0) actor.chargedTurns -= 1;
