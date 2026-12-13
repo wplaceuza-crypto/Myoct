@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Myoct! AI 脳内ビジュアライザー — 上級NN / 最上級NN</title>
+  <style>
+    :root {
+      --bg: #0b0e17;
+      --panel: #131827;
+      --sub: #1a2136;
+      --border: #28324e;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --upper: #ef4444;
+      --upper-soft: rgba(239, 68, 68, 0.16);
+      --supreme: #a855f7;
+      --supreme-soft: rgba(168, 85, 247, 0.18);
+      --pos: #22c55e;
+      --neg: #f43f5e;
+      --cyan: #38bdf8;
+      --gold: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #171f38 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1380px; margin: 0 auto; padding: 18px 20px 44px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
+    }
+    .title-block h1 { margin: 0; font-size: 1.45rem; letter-spacing: 0.02em; }
+    .title-block p { margin: 4px 0 0; font-size: 0.84rem; color: var(--muted); }
+    .hdr-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      background: var(--sub); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 13px; font-size: 0.84rem; font-weight: 600;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    }
+    .btn:hover { border-color: #5b6d9e; background: #212b45; }
+    .btn-primary { background: linear-gradient(135deg, #6366f1, #8b5cf6); border-color: #818cf8; color: #fff; }
+    .btn-primary:hover { filter: brightness(1.08); }
+
+    .summary-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px; margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 16px; position: relative; overflow: hidden;
+    }
+    .stat-card.upper { border-left: 4px solid var(--upper); }
+    .stat-card.supreme { border-left: 4px solid var(--supreme); }
+    .stat-card.info { border-left: 4px solid var(--cyan); }
+    .stat-label { font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    .stat-val { font-size: 1.3rem; font-weight: 800; letter-spacing: 0.02em; }
+    .stat-sub { font-size: 0.76rem; color: var(--muted); margin-top: 5px; }
+
+    .tabs {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;
+      background: var(--panel); padding: 6px; border-radius: 10px; border: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: transparent; color: var(--muted); border: none; border-radius: 7px;
+      padding: 9px 14px; font-size: 0.86rem; font-weight: 700; cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+    .tab-btn.active { background: #263150; color: #fff; box-shadow: inset 0 0 0 1px #4f5f8f; }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; margin-bottom: 16px;
+    }
+    .panel h2 { margin: 0 0 6px; font-size: 1.05rem; }
+    .panel .desc { margin: 0 0 12px; font-size: 0.82rem; color: var(--muted); }
+    .hidden { display: none !important; }
+
+    .canvas-wrap {
+      position: relative; background: #090c14; border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden;
+    }
+    canvas { display: block; width: 100%; }
+    .canvas-tip {
+      position: absolute; pointer-events: none; background: rgba(15, 23, 42, 0.95);
+      border: 1px solid #475569; border-radius: 8px; padding: 8px 11px;
+      font-size: 0.78rem; color: #f8fafc; max-width: 280px; z-index: 10;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+
+    .two-col { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; }
+    @media (max-width: 960px) { .two-col { grid-template-columns: 1fr; } }
+
+    .bar-list { display: flex; flex-direction: column; gap: 7px; max-height: 520px; overflow-y: auto; padding-right: 4px; }
+    .bar-row { display: grid; grid-template-columns: 185px 1fr 62px; align-items: center; gap: 8px; font-size: 0.8rem; }
+    .bar-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #dbeafe; }
+    .bar-track { height: 12px; background: #0d1220; border-radius: 999px; overflow: hidden; border: 1px solid #1e293b; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+    .bar-num { text-align: right; font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; color: var(--muted); }
+
+    .cat-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .pill {
+      background: var(--sub); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 999px; padding: 4px 10px; font-size: 0.75rem; cursor: pointer;
+    }
+    .pill.active { background: #312e81; border-color: #6366f1; color: #fff; }
+
+    .cmp-row {
+      display: grid; grid-template-columns: 175px 1fr 62px 1fr 62px; align-items: center;
+      gap: 8px; font-size: 0.79rem; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+    .bias-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .bias-card {
+      background: var(--sub); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .bias-val { font-family: ui-monospace, Consolas, monospace; font-weight: 800; font-size: 0.92rem; }
+    .bias-val.pos { color: var(--pos); }
+    .bias-val.neg { color: var(--neg); }
+
+    .sim-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; }
+    @media (max-width: 960px) { .sim-grid { grid-template-columns: 1fr; } }
+    .slider-list { display: flex; flex-direction: column; gap: 10px; }
+    .slider-item { background: var(--sub); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 0.82rem; margin-bottom: 4px; }
+    .slider-item input[type="range"] { width: 100%; accent-color: #8b5cf6; }
+    .toggle-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+    .toggle-lbl {
+      display: flex; align-items: center; gap: 7px; font-size: 0.8rem;
+      background: var(--sub); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; cursor: pointer;
+    }
+    .meter-box { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .meter-card {
+      background: var(--sub); border: 1px solid var(--border); border-radius: 10px; padding: 14px; text-align: center;
+    }
+    .meter-score { font-size: 2rem; font-weight: 900; font-family: ui-monospace, Consolas, monospace; margin: 4px 0; }
+    .meter-bar { height: 10px; background: #0b1020; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .meter-bar-fill { height: 100%; transition: width 0.12s, background 0.12s; }
+
+    .drop-banner {
+      border: 2px dashed var(--border); border-radius: 10px; padding: 10px 14px;
+      text-align: center; font-size: 0.8rem; color: var(--muted); margin-bottom: 14px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .drop-banner.dragover { border-color: var(--supreme); background: var(--supreme-soft); color: #fff; }
+    input[type="text"].search-box {
+      width: 100%; background: #0d1220; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; font-size: 0.84rem; margin-bottom: 10px;
+    }
+    .mono { font-family: ui-monospace, Consolas, monospace; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.76rem; color: var(--muted); margin-top: 8px; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title-block">
+        <h1>🧠 Myoct! AI 脳内ビジュアライザー</h1>
+        <p>上級NN（5,249パラ）と最上級NN（23,361パラ）のニューラルネットワーク構造・特徴量重要度・役職/スキル評価・リアルタイム推論を可視化</p>
+      </div>
+      <div class="hdr-actions">
+        <button id="btn-load-file" class="btn btn-primary">📂 重みJSONを読み込む</button>
+        <input id="file-input" type="file" accept=".json,application/json" multiple class="hidden" />
+        <a href="index.html" class="btn">⚔️ ゲーム本編に戻る</a>
+      </div>
+    </header>
+
+    <div id="drop-banner" class="drop-banner">
+      💡 最新の <code>ai_weights.json</code>（上級）や <code>ai_weights_supreme.json</code>（最上級）をここにドラッグ＆ドロップしても即座に可視化できます
+    </div>
+
+    <div class="summary-grid">
+      <div class="stat-card supreme">
+        <div class="stat-label">🟣 最上級モデル (ai_weights_supreme.json)</div>
+        <div id="sum-supreme-ep" class="stat-val">読込中...</div>
+        <div id="sum-supreme-meta" class="stat-sub">構造: 48 → 128 → 96 → 48 → 1 (LeakyReLU / 23,361パラ)</div>
+      </div>
+      <div class="stat-card upper">
+        <div class="stat-label">🔴 上級モデル (ai_weights.json)</div>
+        <div id="sum-upper-ep" class="stat-val">読込中...</div>
+        <div id="sum-upper-meta" class="stat-sub">構造: 48 → 64 → 32 → 1 (ReLU / 5,249パラ)</div>
+      </div>
+      <div class="stat-card info">
+        <div class="stat-label">📊 解析ステータス</div>
+        <div id="sum-top-feat" class="stat-val">—</div>
+        <div id="sum-top-sub" class="stat-sub">最上級NNが最も重視している盤面特徴量</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="supreme">🟣 最上級NN 脳内マップ</button>
+      <button class="tab-btn" data-tab="upper">🔴 上級NN 脳内マップ</button>
+      <button class="tab-btn" data-tab="compare">⚖️ 上級 vs 最上級 比較</button>
+      <button class="tab-btn" data-tab="bias">🃏 役職・スキル評価ランキング</button>
+      <button class="tab-btn" data-tab="sim">🎛 盤面シミュレーター（リアルタイム推論）</button>
+    </div>
+
+    <!-- TAB: SUPREME / UPPER SINGLE MODEL VIEW -->
+    <div id="view-model">
+      <div class="panel">
+        <h2 id="net-title">🟣 最上級ニューラルネットワーク構造マップ</h2>
+        <p id="net-desc" class="desc">各ノードの大きさ・光り方は学習済みの重み強度（L2ノルム）、線の色は正の結合（緑/水色）・負の結合（赤）を表します。左側の入力ノードにマウスを合わせると特徴量の詳細が見られます。</p>
+        <div class="canvas-wrap">
+          <canvas id="net-canvas" height="440"></canvas>
+          <div id="net-tip" class="canvas-tip hidden"></div>
+        </div>
+        <div class="legend">
+          <span><span class="dot" style="background:#38bdf8"></span>正の強い結合（有利に寄与）</span>
+          <span><span class="dot" style="background:#f43f5e"></span>負の強い結合（不利に寄与）</span>
+          <span><span class="dot" style="background:#a855f7"></span>高重要度ニューロン</span>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel">
+          <h2>📈 48入力特徴量の重要度ランキング（w1 L2ノルム）</h2>
+          <p class="desc">学習によって第1層（w1）の重みがどれだけ強く成長したか（＝勝敗予測に効いている度合い）を表示します。</p>
+          <div class="cat-pills" id="feat-cat-pills">
+            <button class="pill active" data-cat="all">すべて (48)</button>
+            <button class="pill" data-cat="basic">基本ステ差</button>
+            <button class="pill" data-cat="self">自分戦術</button>
+            <button class="pill" data-cat="opp">相手戦術</button>
+            <button class="pill" data-cat="inter">非線形・準備</button>
+          </div>
+          <div id="feat-bars" class="bar-list"></div>
+        </div>
+
+        <div class="panel">
+          <h2>📉 重み分布ヒストグラム（過学習・飽和診断）</h2>
+          <p class="desc">全レイヤーの重みの分布です。綺麗な釣鐘型で ±3.0 端に貼り付いていなければ健全に学習できています。</p>
+          <div class="canvas-wrap" style="margin-bottom:12px;">
+            <canvas id="hist-canvas" height="230"></canvas>
+          </div>
+          <div id="layer-stats" class="bar-list" style="max-height:240px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: COMPARE -->
+    <div id="view-compare" class="hidden">
+      <div class="panel">
+        <h2>⚖️ 上級NN（5,249パラ） vs 最上級NN（23,361パラ）特徴量重視度の比較</h2>
+        <p class="desc">それぞれのモデル内で最大重要度を100%として正規化し、「最上級になって特に重視度が増えた要素」順に並べています。</p>
+        <div style="display:grid; grid-template-columns:175px 1fr 62px 1fr 62px; gap:8px; font-size:0.78rem; color:var(--muted); padding-bottom:6px; border-bottom:1px solid var(--border); margin-bottom:6px;">
+          <div>特徴量</div>
+          <div style="color:#f87171;">🔴 上級NN 重視度</div>
+          <div style="text-align:right;">値</div>
+          <div style="color:#c084fc;">🟣 最上級NN 重視度</div>
+          <div style="text-align:right;">値</div>
+        </div>
+        <div id="cmp-list" class="bar-list" style="max-height:600px;"></div>
+      </div>
+    </div>
+
+    <!-- TAB: JOB & SKILL BIAS -->
+    <div id="view-bias" class="hidden">
+      <div class="panel">
+        <h2>🎭 学習済み 役職評価ランキング（jobBias）</h2>
+        <p class="desc">上級モデル（ai_weights.json）のリーグ自己対戦で蓄積された各役職の勝率バイアスです。プラスが大きいほどAI自動構築で選ばれやすくなります。</p>
+        <div id="job-bias-grid" class="bias-grid"></div>
+      </div>
+      <div class="panel">
+        <h2>🃏 学習済み スキル評価ランキング（skillBias）</h2>
+        <p class="desc">自己対戦で勝率に貢献したスキル（緑）と、採用時に負けやすかったスキル（赤）の一覧です。</p>
+        <input id="skill-bias-search" type="text" class="search-box" placeholder="🔍 スキル番号・名前で絞り込み..." />
+        <div id="skill-bias-list" class="bar-list" style="max-height:540px;"></div>
+      </div>
+    </div>
+
+    <!-- TAB: LIVE SIMULATOR -->
+    <div id="view-sim" class="hidden">
+      <div class="sim-grid">
+        <div class="panel">
+          <h2>🎛 盤面スライダー（仮想バトル状況）</h2>
+          <p class="desc">スライダーやスイッチを動かすと、上級NNと最上級NNがリアルタイムで「勝率」と「脳内発火」を計算します。</p>
+          <div class="slider-list" id="sim-sliders"></div>
+          <div class="toggle-grid" id="sim-toggles"></div>
+          <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn" id="btn-sim-reset">↺ 互角にリセット</button>
+            <button class="btn" id="btn-sim-win">🔥 圧倒的有利プリセット</button>
+            <button class="btn" id="btn-sim-danger">☠️ 奇妙な飲料(残1T)危機</button>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>🧠 リアルタイム勝率予測＆ニューロン発火</h2>
+          <div class="meter-box">
+            <div class="meter-card" style="border-top: 3px solid var(--upper);">
+              <div class="stat-label">🔴 上級NN 評価値</div>
+              <div id="sim-upper-val" class="meter-score">0.000</div>
+              <div id="sim-upper-pct" class="stat-sub">推定勝率: 50.0%</div>
+              <div class="meter-bar"><div id="sim-upper-bar" class="meter-bar-fill" style="width:50%; background:var(--upper);"></div></div>
+            </div>
+            <div class="meter-card" style="border-top: 3px solid var(--supreme);">
+              <div class="stat-label">🟣 最上級NN 評価値</div>
+              <div id="sim-supreme-val" class="meter-score">0.000</div>
+              <div id="sim-supreme-pct" class="stat-sub">推定勝率: 50.0%</div>
+              <div class="meter-bar"><div id="sim-supreme-bar" class="meter-bar-fill" style="width:50%; background:var(--supreme);"></div></div>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="sim-canvas" height="360"></canvas>
+          </div>
+          <div class="legend">
+            <span><span class="dot" style="background:#22c55e"></span>強く発火中のニューロン（正の活性）</span>
+            <span><span class="dot" style="background:#334155"></span>休止中のニューロン（0付近）</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js?v=20261213j"></script>
+  <script>
+  (function () {
+    const FEATURES = [
+      { idx: 0, name: "自分HP割合", cat: "basic" },
+      { idx: 1, name: "相手最小HP割合", cat: "basic" },
+      { idx: 2, name: "自分−相手 HP差", cat: "basic" },
+      { idx: 3, name: "自分−相手 最大HP差", cat: "basic" },
+      { idx: 4, name: "自分−相手 シールド差", cat: "basic" },
+      { idx: 5, name: "自分−相手 攻撃力差", cat: "basic" },
+      { idx: 6, name: "自分−相手 防御力差", cat: "basic" },
+      { idx: 7, name: "自分−相手 速度差", cat: "basic" },
+      { idx: 8, name: "自分−相手 確定率差", cat: "basic" },
+      { idx: 9, name: "自分−相手 マナ差", cat: "basic" },
+      { idx: 10, name: "自分のバフ総量", cat: "basic" },
+      { idx: 11, name: "相手のバフ総量", cat: "basic" },
+      { idx: 12, name: "自分のデバフ総量", cat: "basic" },
+      { idx: 13, name: "相手のデバフ総量", cat: "basic" },
+      { idx: 14, name: "使用可能スキル数差", cat: "basic" },
+      { idx: 15, name: "［除外］スキル数差", cat: "basic" },
+      { idx: 16, name: "経過ターン数", cat: "basic" },
+      { idx: 17, name: "生存相手人数", cat: "basic" },
+      { idx: 18, name: "即死キルライン到達", cat: "basic" },
+      { idx: 19, name: "バイアス定数(1.0)", cat: "basic" },
+      { idx: 20, name: "自分シールド絶対値", cat: "self" },
+      { idx: 21, name: "自分防御力絶対値", cat: "self" },
+      { idx: 22, name: "自分マナ絶対値", cat: "self" },
+      { idx: 23, name: "自分9ターン以上経過", cat: "self" },
+      { idx: 24, name: "自分［再誕］所持", cat: "self" },
+      { idx: 25, name: "自分［星を呑む翼］中", cat: "self" },
+      { idx: 26, name: "自分［シャインウェーブ］中", cat: "self" },
+      { idx: 27, name: "自分シールドスパイク蓄積", cat: "self" },
+      { idx: 28, name: "相手シールド絶対値", cat: "opp" },
+      { idx: 29, name: "相手防御力絶対値", cat: "opp" },
+      { idx: 30, name: "相手マナ絶対値", cat: "opp" },
+      { idx: 31, name: "相手9ターン以上経過", cat: "opp" },
+      { idx: 32, name: "相手［再誕］所持", cat: "opp" },
+      { idx: 33, name: "相手［星を呑む翼］中", cat: "opp" },
+      { idx: 34, name: "相手［虚無］所持", cat: "opp" },
+      { idx: 35, name: "相手［コールドスリープ］中", cat: "opp" },
+      { idx: 36, name: "自分HP×相手HP(交差)", cat: "inter" },
+      { idx: 37, name: "キル圏×相手再誕なし", cat: "inter" },
+      { idx: 38, name: "自分シールド×防御(鉄壁度)", cat: "inter" },
+      { idx: 39, name: "相手バフ×解除手段あり", cat: "inter" },
+      { idx: 40, name: "相手大技使用可能", cat: "inter" },
+      { idx: 41, name: "自分致死圏/奇妙な飲料残1T", cat: "inter" },
+      { idx: 42, name: "使用可能な［即効］数", cat: "inter" },
+      { idx: 43, name: "回復スキル使用可能", cat: "inter" },
+      { idx: 44, name: "防御スキル使用可能", cat: "inter" },
+      { idx: 45, name: "妨害スキル使用可能", cat: "inter" },
+      { idx: 46, name: "攻撃スキル使用可能", cat: "inter" },
+      { idx: 47, name: "相手行動阻害(静寂/失明等)", cat: "inter" }
+    ];
+
+    const state = {
+      upper: null,
+      supreme: null,
+      tab: "supreme",
+      cat: "all",
+      hoverNodes: [],
+      sim: {
+        myHp: 35, oppHp: 35, atkDiff: 0, spdDiff: 0, defDiff: 0,
+        shieldDiff: 0, manaDiff: 0, oppDebuff: 0, myBuff: 0, turn: 3,
+        myRebirth: false, oppRebirth: false, oppVoid: false,
+        myStarWing: false, oppBigAtk: false, myDanger: false
+      }
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    function computeFeatureNorms(w1, inDim, h1) {
+      const out = [];
+      for (let f = 0; f < inDim; f++) {
+        let s = 0, pos = 0, neg = 0;
+        for (let i = 0; i < h1; i++) {
+          const v = w1[i * inDim + f] || 0;
+          s += v * v;
+          if (v > 0) pos += v; else neg += -v;
+        }
+        out.push({ idx: f, norm: Math.sqrt(s), pos, neg });
+      }
+      return out;
+    }
+
+    function forwardUpper(mlp, x) {
+      const { inDim, h1, h2, w1, b1, w2, b2, w3, b3 } = mlp;
+      const a1 = new Array(h1);
+      for (let i = 0; i < h1; i++) {
+        let s = b1[i], off = i * inDim;
+        for (let j = 0; j < inDim; j++) s += w1[off + j] * x[j];
+        a1[i] = s > 0 ? s : 0;
+      }
+      const a2 = new Array(h2);
+      for (let i = 0; i < h2; i++) {
+        let s = b2[i], off = i * h1;
+        for (let j = 0; j < h1; j++) s += w2[off + j] * a1[j];
+        a2[i] = s > 0 ? s : 0;
+      }
+      let z = b3;
+      for (let i = 0; i < h2; i++) z += w3[i] * a2[i];
+      return { layers: [x, a1, a2, [Math.tanh(z)]], out: Math.tanh(z) };
+    }
+
+    function forwardSupreme(m, x) {
+      const { inDim, h1, h2, h3, w1, b1, w2, b2, w3, b3, w4, b4 } = m;
+      const a1 = new Array(h1);
+      for (let i = 0; i < h1; i++) {
+        let s = b1[i], off = i * inDim;
+        for (let j = 0; j < inDim; j++) s += w1[off + j] * x[j];
+        a1[i] = s > 0 ? s : 0.01 * s;
+      }
+      const a2 = new Array(h2);
+      for (let i = 0; i < h2; i++) {
+        let s = b2[i], off = i * h1;
+        for (let j = 0; j < h1; j++) s += w2[off + j] * a1[j];
+        a2[i] = s > 0 ? s : 0.01 * s;
+      }
+      const a3 = new Array(h3);
+      for (let i = 0; i < h3; i++) {
+        let s = b3[i], off = i * h2;
+        for (let j = 0; j < h2; j++) s += w3[off + j] * a2[j];
+        a3[i] = s > 0 ? s : 0.01 * s;
+      }
+      let z = b4;
+      for (let i = 0; i < h3; i++) z += w4[i] * a3[i];
+      return { layers: [x, a1, a2, a3, [Math.tanh(z)]], out: Math.tanh(z) };
+    }
+
+    function updateSummaries() {
+      if (state.supreme && state.supreme.deepMlp) {
+        const m = state.supreme.deepMlp;
+        const pCnt = m.w1.length + m.b1.length + m.w2.length + m.b2.length + m.w3.length + m.b3.length + m.w4.length + 1;
+        $("sum-supreme-ep").textContent = `${(m.episodes || 0).toLocaleString()} 戦学習済み`;
+        $("sum-supreme-meta").textContent = `構造: ${m.inDim}→${m.h1}→${m.h2}→${m.h3}→1 (LeakyReLU / ${pCnt.toLocaleString()}パラ)`;
+        const norms = computeFeatureNorms(m.w1, m.inDim, m.h1).sort((a, b) => b.norm - a.norm);
+        const top = FEATURES[norms[0].idx];
+        $("sum-top-feat").textContent = `#${top.idx} ${top.name}`;
+        $("sum-top-sub").textContent = `最上級NN 第1位（L2ノルム ${norms[0].norm.toFixed(3)} / 2位: ${FEATURES[norms[1].idx].name}）`;
+      } else {
+        $("sum-supreme-ep").textContent = "未読込";
+      }
+      if (state.upper && state.upper.mlp) {
+        const m = state.upper.mlp;
+        const pCnt = m.w1.length + m.b1.length + m.w2.length + m.b2.length + m.w3.length + 1;
+        $("sum-upper-ep").textContent = `${(m.mlpEpisodes || 0).toLocaleString()} 戦 (総${(state.upper.trainedEpisodes || 0).toLocaleString()}戦)`;
+        $("sum-upper-meta").textContent = `構造: ${m.inDim}→${m.h1}→${m.h2}→1 (ReLU / ${pCnt.toLocaleString()}パラ)`;
+      } else {
+        $("sum-upper-ep").textContent = "未読込";
+      }
+    }
+
+    function drawNetworkCanvas(canvasId, model, isSupreme, liveActivations = null) {
+      const canvas = $(canvasId);
+      const dpr = window.devicePixelRatio || 1;
+      const W = canvas.clientWidth || 900;
+      const H = Number(canvas.getAttribute("height")) || 440;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      if (!model) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "14px sans-serif";
+        ctx.fillText("モデルJSONが読み込まれていません。上のボタンから読み込んでください。", 24, H / 2);
+        return;
+      }
+
+      const layerSizes = isSupreme
+        ? [model.inDim, model.h1, model.h2, model.h3, 1]
+        : [model.inDim, model.h1, model.h2, 1];
+      const layerLabels = isSupreme
+        ? ["入力 (48特徴)", `隠れ層1 (${model.h1})`, `隠れ層2 (${model.h2})`, `隠れ層3 (${model.h3})`, "出力 (勝率)"]
+        : ["入力 (48特徴)", `隠れ層1 (${model.h1})`, `隠れ層2 (${model.h2})`, "出力 (勝率)"];
+      const weights = isSupreme
+        ? [model.w1, model.w2, model.w3, model.w4]
+        : [model.w1, model.w2, model.w3];
+
+      // Sample top/evenly-spaced nodes for hidden layers so canvas stays ultra-crisp
+      const maxDraw = [24, 24, 20, 16, 1];
+      const norms0 = computeFeatureNorms(model.w1, model.inDim, model.h1);
+      const topInputIndices = [...norms0].sort((a, b) => b.norm - a.norm).slice(0, 24).map((o) => o.idx).sort((a, b) => a - b);
+
+      const sampled = layerSizes.map((sz, li) => {
+        if (li === 0) return topInputIndices;
+        const cap = maxDraw[li] || 16;
+        if (sz <= cap) return Array.from({ length: sz }, (_, i) => i);
+        const idxs = [];
+        for (let k = 0; k < cap; k++) idxs.push(Math.floor((k * sz) / cap));
+        return idxs;
+      });
+
+      const padX = 165, padR = 85, padY = 42;
+      const xs = layerSizes.map((_, li) => padX + ((W - padX - padR) * li) / (layerSizes.length - 1));
+      const coords = sampled.map((idxs, li) => {
+        const n = idxs.length;
+        return idxs.map((origIdx, k) => ({
+          x: xs[li],
+          y: n === 1 ? H / 2 : padY + ((H - padY * 2) * k) / (n - 1),
+          origIdx
+        }));
+      });
+
+      // Draw strongest edges between adjacent layers
+      for (let li = 0; li < weights.length; li++) {
+        const w = weights[li];
+        const prevSz = layerSizes[li];
+        const src = coords[li];
+        const dst = coords[li + 1];
+        const edges = [];
+        for (const s of src) {
+          for (const d of dst) {
+            const val = w[d.origIdx * prevSz + s.origIdx] || 0;
+            edges.push({ s, d, val, abs: Math.abs(val) });
+          }
+        }
+        edges.sort((a, b) => b.abs - a.abs);
+        const keep = edges.slice(0, Math.min(edges.length, 220));
+        const maxAbs = keep[0] ? Math.max(0.01, keep[0].abs) : 1;
+        for (const e of keep) {
+          const strength = e.abs / maxAbs;
+          let alpha = 0.08 + strength * 0.55;
+          if (liveActivations && liveActivations[li]) {
+            const act = Math.abs(liveActivations[li][e.s.origIdx] || 0);
+            alpha = clamp(0.05 + strength * act * 0.7, 0.04, 0.85);
+          }
+          ctx.strokeStyle = e.val >= 0
+            ? `rgba(56, 189, 248, ${alpha.toFixed(2)})`
+            : `rgba(244, 63, 94, ${alpha.toFixed(2)})`;
+          ctx.lineWidth = 0.6 + strength * 1.8;
+          ctx.beginPath();
+          ctx.moveTo(e.s.x, e.s.y);
+          ctx.lineTo(e.d.x, e.d.y);
+          ctx.stroke();
+        }
+      }
+
+      // Draw nodes
+      const hoverNodes = [];
+      const maxInNorm = Math.max(...norms0.map((o) => o.norm), 0.01);
+      for (let li = 0; li < coords.length; li++) {
+        // Layer header
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(layerLabels[li], xs[li], 20);
+
+        for (const pt of coords[li]) {
+          let r = li === coords.length - 1 ? 12 : 5.5;
+          let fill = isSupreme ? "#a855f7" : "#ef4444";
+          if (li === 0) {
+            const nm = norms0[pt.origIdx].norm;
+            r = 4 + (nm / maxInNorm) * 4.5;
+            fill = "#38bdf8";
+            // Label on left
+            ctx.fillStyle = "#cbd5e1";
+            ctx.font = "10.5px sans-serif";
+            ctx.textAlign = "right";
+            ctx.fillText(FEATURES[pt.origIdx].name, pt.x - 10, pt.y + 3.5);
+            hoverNodes.push({ x: pt.x, y: pt.y, r: r + 5, idx: pt.origIdx, norm: nm });
+          } else if (liveActivations && liveActivations[li]) {
+            const act = liveActivations[li][pt.origIdx] || 0;
+            const intensity = clamp(Math.abs(act) / 1.5, 0, 1);
+            fill = act > 0.05
+              ? `rgba(34, 197, 94, ${(0.25 + intensity * 0.75).toFixed(2)})`
+              : act < -0.05
+                ? `rgba(244, 63, 94, ${(0.25 + intensity * 0.75).toFixed(2)})`
+                : "#334155";
+            if (li === coords.length - 1) r = 13;
+          }
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.strokeStyle = "#0f172a";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          if (li === coords.length - 1 && liveActivations) {
+            const outV = liveActivations[li][0] || 0;
+            ctx.fillStyle = "#fff";
+            ctx.font = "bold 11px monospace";
+            ctx.textAlign = "left";
+            ctx.fillText(`${outV >= 0 ? "+" : ""}${outV.toFixed(2)}`, pt.x + 17, pt.y + 4);
+          }
+        }
+      }
+
+      if (canvasId === "net-canvas") state.hoverNodes = hoverNodes;
+    }
+
+    function drawHistogram(model, isSupreme) {
+      const canvas = $("hist-canvas");
+      const dpr = window.devicePixelRatio || 1;
+      const W = canvas.clientWidth || 480;
+      const H = 230;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+      if (!model) return;
+
+      const allW = isSupreme
+        ? [...model.w1, ...model.w2, ...model.w3, ...model.w4]
+        : [...model.w1, ...model.w2, ...model.w3];
+      const bins = 40, minV = -1.2, maxV = 1.2;
+      const counts = new Array(bins).fill(0);
+      let sum = 0, sq = 0, nearZero = 0, wMin = 99, wMax = -99;
+      for (const v of allW) {
+        sum += v; sq += v * v;
+        if (Math.abs(v) < 0.01) nearZero++;
+        if (v < wMin) wMin = v;
+        if (v > wMax) wMax = v;
+        const b = clamp(Math.floor(((v - minV) / (maxV - minV)) * bins), 0, bins - 1);
+        counts[b]++;
+      }
+      const maxC = Math.max(...counts, 1);
+      const padL = 16, padR = 16, padT = 22, padB = 28;
+      const bw = (W - padL - padR) / bins;
+      for (let i = 0; i < bins; i++) {
+        const bh = ((H - padT - padB) * counts[i]) / maxC;
+        const x = padL + i * bw;
+        const y = H - padB - bh;
+        ctx.fillStyle = isSupreme ? "rgba(168, 85, 247, 0.78)" : "rgba(239, 68, 68, 0.78)";
+        ctx.fillRect(x + 1, y, Math.max(1, bw - 2), bh);
+      }
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px monospace";
+      ctx.textAlign = "left"; ctx.fillText(minV.toFixed(1), padL, H - 8);
+      ctx.textAlign = "center"; ctx.fillText("0.0", W / 2, H - 8);
+      ctx.textAlign = "right"; ctx.fillText("+" + maxV.toFixed(1), W - padR, H - 8);
+
+      const mean = sum / allW.length;
+      const std = Math.sqrt(Math.max(0, sq / allW.length - mean * mean));
+      const layerInfo = isSupreme
+        ? [["w1 (48→128)", model.w1], ["w2 (128→96)", model.w2], ["w3 (96→48)", model.w3], ["w4 (48→1)", model.w4]]
+        : [["w1 (48→64)", model.w1], ["w2 (64→32)", model.w2], ["w3 (32→1)", model.w3]];
+
+      $("layer-stats").innerHTML = `
+        <div class="bias-card"><span>全体平均 / 標準偏差</span><span class="mono">${mean.toFixed(4)} / ±${std.toFixed(4)}</span></div>
+        <div class="bias-card"><span>最小値 〜 最大値</span><span class="mono">${wMin.toFixed(3)} 〜 +${wMax.toFixed(3)}</span></div>
+        <div class="bias-card"><span>ほぼゼロ(|w|&lt;0.01)率</span><span class="mono">${((nearZero * 100) / allW.length).toFixed(1)}%</span></div>
+      ` + layerInfo.map(([lbl, arr]) => {
+        const rms = Math.sqrt(arr.reduce((a, b) => a + b * b, 0) / arr.length);
+        return `<div class="bias-card"><span>${lbl} (${arr.length.toLocaleString()}個)</span><span class="mono">RMS ${rms.toFixed(4)}</span></div>`;
+      }).join("");
+    }
+
+    function renderFeatureBars(model, isSupreme) {
+      const box = $("feat-bars");
+      if (!model) { box.innerHTML = "<div class='desc'>未読込</div>"; return; }
+      const norms = computeFeatureNorms(model.w1, model.inDim, model.h1);
+      const maxN = Math.max(...norms.map((o) => o.norm), 0.01);
+      const list = norms
+        .filter((o) => state.cat === "all" || FEATURES[o.idx].cat === state.cat)
+        .sort((a, b) => b.norm - a.norm);
+      const grad = isSupreme
+        ? "linear-gradient(90deg, #7c3aed, #c084fc)"
+        : "linear-gradient(90deg, #dc2626, #f87171)";
+      box.innerHTML = list.map((o, rank) => {
+        const f = FEATURES[o.idx];
+        const pct = (o.norm / maxN) * 100;
+        return `<div class="bar-row">
+          <div class="bar-name" title="#${f.idx} ${f.name}">${rank + 1}. ${f.name}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%; background:${grad};"></div></div>
+          <div class="bar-num">${o.norm.toFixed(3)}</div>
+        </div>`;
+      }).join("");
+    }
+
+    function renderCompare() {
+      const box = $("cmp-list");
+      if (!state.upper?.mlp || !state.supreme?.deepMlp) {
+        box.innerHTML = "<div class='desc'>上級・最上級の両方のJSONが必要です。</div>";
+        return;
+      }
+      const uNorms = computeFeatureNorms(state.upper.mlp.w1, 48, state.upper.mlp.h1);
+      const sNorms = computeFeatureNorms(state.supreme.deepMlp.w1, 48, state.supreme.deepMlp.h1);
+      const uMax = Math.max(...uNorms.map((o) => o.norm), 0.01);
+      const sMax = Math.max(...sNorms.map((o) => o.norm), 0.01);
+      const rows = FEATURES.map((f) => {
+        const uPct = (uNorms[f.idx].norm / uMax) * 100;
+        const sPct = (sNorms[f.idx].norm / sMax) * 100;
+        return { f, uPct, sPct, diff: sPct - uPct };
+      }).sort((a, b) => b.diff - a.diff);
+
+      box.innerHTML = rows.map((r) => `
+        <div class="cmp-row">
+          <div class="bar-name" title="${r.f.name}">${r.f.name}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${r.uPct.toFixed(1)}%; background:#ef4444;"></div></div>
+          <div class="bar-num">${r.uPct.toFixed(0)}%</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${r.sPct.toFixed(1)}%; background:#a855f7;"></div></div>
+          <div class="bar-num">${r.sPct.toFixed(0)}%</div>
+        </div>
+      `).join("");
+    }
+
+    function renderBiasTab() {
+      const DATA = window.MYOCT_DATA;
+      const jbBox = $("job-bias-grid");
+      const sbBox = $("skill-bias-list");
+      if (!state.upper) {
+        jbBox.innerHTML = "<div class='desc'>ai_weights.json が未読込です。</div>";
+        sbBox.innerHTML = "";
+        return;
+      }
+      const jobEntries = Object.entries(state.upper.jobBias || {}).sort((a, b) => b[1] - a[1]);
+      jbBox.innerHTML = jobEntries.map(([id, val]) => {
+        const j = DATA && DATA.getJob ? DATA.getJob(id) : null;
+        const label = j ? `${j.icon || ""} ${j.name}` : id;
+        const cls = val >= 0 ? "pos" : "neg";
+        return `<div class="bias-card"><span>${label}</span><span class="bias-val ${cls}">${val >= 0 ? "+" : ""}${val.toFixed(3)}</span></div>`;
+      }).join("");
+
+      const q = ($("skill-bias-search").value || "").trim().toLowerCase();
+      const skillEntries = Object.entries(state.upper.skillBias || {})
+        .filter(([id]) => !id.startsWith("_"))
+        .map(([id, val]) => {
+          const s = DATA && DATA.getSkill ? DATA.getSkill(id) : null;
+          const label = s ? `${s.no !== "初期" ? s.no + " " : "初期 "}${s.name}` : id;
+          return { id, label, val };
+        })
+        .filter((o) => !q || o.label.toLowerCase().includes(q) || o.id.toLowerCase().includes(q))
+        .sort((a, b) => b.val - a.val);
+
+      const maxAbs = Math.max(...skillEntries.map((o) => Math.abs(o.val)), 0.01);
+      sbBox.innerHTML = skillEntries.map((o, idx) => {
+        const pct = (Math.abs(o.val) / maxAbs) * 100;
+        const color = o.val >= 0 ? "#22c55e" : "#f43f5e";
+        return `<div class="bar-row">
+          <div class="bar-name" title="${o.label}">${idx + 1}. ${o.label}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%; background:${color};"></div></div>
+          <div class="bar-num" style="color:${color}">${o.val >= 0 ? "+" : ""}${o.val.toFixed(3)}</div>
+        </div>`;
+      }).join("");
+    }
+
+    const SIM_SLIDERS = [
+      { key: "myHp", label: "自分のHP (最大40想定)", min: 1, max: 60, step: 1 },
+      { key: "oppHp", label: "相手のHP (最大40想定)", min: 1, max: 60, step: 1 },
+      { key: "atkDiff", label: "攻撃力差 (自分−相手)", min: -20, max: 20, step: 1 },
+      { key: "spdDiff", label: "速度差 (自分−相手)", min: -120, max: 120, step: 5 },
+      { key: "defDiff", label: "防御力差 (自分−相手)", min: -10, max: 15, step: 1 },
+      { key: "shieldDiff", label: "シールド差 (自分−相手)", min: -30, max: 30, step: 1 },
+      { key: "manaDiff", label: "マナ差 (自分−相手)", min: -10, max: 10, step: 1 },
+      { key: "oppDebuff", label: "相手デバフ量 (0〜2)", min: 0, max: 2, step: 0.1 },
+      { key: "turn", label: "経過ターン数", min: 0, max: 15, step: 1 }
+    ];
+    const SIM_TOGGLES = [
+      { key: "myRebirth", label: "🕊️ 自分［再誕］あり" },
+      { key: "oppRebirth", label: "🕊️ 相手［再誕］あり" },
+      { key: "oppVoid", label: "🕳️ 相手［虚無］あり" },
+      { key: "myStarWing", label: "🌌 自分［星を呑む翼］" },
+      { key: "oppBigAtk", label: "☄️ 相手大技準備OK" },
+      { key: "myDanger", label: "☠️ 自分致死圏/飲料残1T" }
+    ];
+
+    function buildSimFeatureVector() {
+      const s = state.sim;
+      const x = new Array(48).fill(0);
+      x[0] = clamp(s.myHp / 40, 0, 1.5);
+      x[1] = clamp(s.oppHp / 40, 0, 1.5);
+      x[2] = clamp((s.myHp - s.oppHp) / 40, -2, 2);
+      x[3] = 0;
+      x[4] = clamp(s.shieldDiff / 20, -2, 2);
+      x[5] = clamp(s.atkDiff / 15, -2, 2);
+      x[6] = clamp(s.defDiff / 10, -2, 2);
+      x[7] = clamp(s.spdDiff / 100, -2, 2);
+      x[9] = clamp(s.manaDiff / 10, -2, 2);
+      x[10] = clamp((s.myRebirth ? 0.3 : 0) + (s.myStarWing ? 0.4 : 0), 0, 2);
+      x[11] = clamp((s.oppRebirth ? 0.3 : 0) + (s.oppVoid ? 0.25 : 0), 0, 2);
+      x[12] = s.myDanger ? 0.6 : 0;
+      x[13] = clamp(s.oppDebuff, 0, 2);
+      x[16] = clamp(s.turn / 15, 0, 2);
+      x[18] = (6 + s.atkDiff >= s.oppHp) ? 1 : 0;
+      x[19] = 1.0;
+      x[20] = clamp(Math.max(0, s.shieldDiff) / 30, 0, 2);
+      x[21] = clamp(Math.max(0, s.defDiff) / 20, -1, 2);
+      x[22] = clamp(Math.max(0, 3 + s.manaDiff) / 12, 0, 2);
+      x[23] = s.turn >= 9 ? 1 : 0;
+      x[24] = s.myRebirth ? 1 : 0;
+      x[25] = s.myStarWing ? 1 : 0;
+      x[31] = s.turn >= 9 ? 1 : 0;
+      x[32] = s.oppRebirth ? 1 : 0;
+      x[34] = s.oppVoid ? 1 : 0;
+      x[36] = x[0] * x[1];
+      x[37] = x[18] * (1 - x[32]);
+      x[38] = clamp(x[20] * x[21], 0, 2);
+      x[40] = s.oppBigAtk ? 1 : 0;
+      x[41] = s.myDanger ? 1 : 0;
+      x[42] = 0.25; x[46] = 1;
+      return x;
+    }
+
+    function updateSim() {
+      const x = buildSimFeatureVector();
+      if (state.upper?.mlp) {
+        const res = forwardUpper(state.upper.mlp, x);
+        const pct = (res.out + 1) * 50;
+        $("sim-upper-val").textContent = `${res.out >= 0 ? "+" : ""}${res.out.toFixed(3)}`;
+        $("sim-upper-val").style.color = res.out >= 0 ? "#4ade80" : "#fb7185";
+        $("sim-upper-pct").textContent = `推定勝率: ${pct.toFixed(1)}%`;
+        $("sim-upper-bar").style.width = `${pct.toFixed(1)}%`;
+        $("sim-upper-bar").style.background = res.out >= 0 ? "#22c55e" : "#ef4444";
+      }
+      if (state.supreme?.deepMlp) {
+        const res = forwardSupreme(state.supreme.deepMlp, x);
+        const pct = (res.out + 1) * 50;
+        $("sim-supreme-val").textContent = `${res.out >= 0 ? "+" : ""}${res.out.toFixed(3)}`;
+        $("sim-supreme-val").style.color = res.out >= 0 ? "#4ade80" : "#fb7185";
+        $("sim-supreme-pct").textContent = `推定勝率: ${pct.toFixed(1)}%`;
+        $("sim-supreme-bar").style.width = `${pct.toFixed(1)}%`;
+        $("sim-supreme-bar").style.background = res.out >= 0 ? "#22c55e" : "#a855f7";
+        drawNetworkCanvas("sim-canvas", state.supreme.deepMlp, true, res.layers);
+      }
+    }
+
+    function initSimControls() {
+      $("sim-sliders").innerHTML = SIM_SLIDERS.map((sl) => `
+        <div class="slider-item">
+          <div class="slider-head"><span>${sl.label}</span><span id="sv-${sl.key}" class="mono">${state.sim[sl.key]}</span></div>
+          <input id="sl-${sl.key}" type="range" min="${sl.min}" max="${sl.max}" step="${sl.step}" value="${state.sim[sl.key]}" />
+        </div>
+      `).join("");
+      for (const sl of SIM_SLIDERS) {
+        $(`sl-${sl.key}`).addEventListener("input", (e) => {
+          state.sim[sl.key] = Number(e.target.value);
+          $(`sv-${sl.key}`).textContent = e.target.value;
+          updateSim();
+        });
+      }
+      $("sim-toggles").innerHTML = SIM_TOGGLES.map((tg) => `
+        <label class="toggle-lbl"><input id="tg-${tg.key}" type="checkbox" ${state.sim[tg.key] ? "checked" : ""} />${tg.label}</label>
+      `).join("");
+      for (const tg of SIM_TOGGLES) {
+        $(`tg-${tg.key}`).addEventListener("change", (e) => {
+          state.sim[tg.key] = e.target.checked;
+          updateSim();
+        });
+      }
+      const applyPreset = (p) => {
+        Object.assign(state.sim, p);
+        for (const sl of SIM_SLIDERS) { $(`sl-${sl.key}`).value = state.sim[sl.key]; $(`sv-${sl.key}`).textContent = state.sim[sl.key]; }
+        for (const tg of SIM_TOGGLES) { $(`tg-${tg.key}`).checked = !!state.sim[tg.key]; }
+        updateSim();
+      };
+      $("btn-sim-reset").onclick = () => applyPreset({ myHp: 35, oppHp: 35, atkDiff: 0, spdDiff: 0, defDiff: 0, shieldDiff: 0, manaDiff: 0, oppDebuff: 0, turn: 3, myRebirth: false, oppRebirth: false, oppVoid: false, myStarWing: false, oppBigAtk: false, myDanger: false });
+      $("btn-sim-win").onclick = () => applyPreset({ myHp: 45, oppHp: 12, atkDiff: 8, spdDiff: 50, defDiff: 4, shieldDiff: 12, manaDiff: 4, oppDebuff: 1.2, turn: 5, myRebirth: true, oppRebirth: false, oppVoid: false, myStarWing: true, oppBigAtk: false, myDanger: false });
+      $("btn-sim-danger").onclick = () => applyPreset({ myHp: 22, oppHp: 38, atkDiff: 6, spdDiff: 40, defDiff: 0, shieldDiff: 0, manaDiff: 0, oppDebuff: 0, turn: 4, myRebirth: false, oppRebirth: true, oppVoid: true, myStarWing: false, oppBigAtk: true, myDanger: true });
+    }
+
+    function renderActiveTab() {
+      $("view-model").classList.toggle("hidden", !(state.tab === "supreme" || state.tab === "upper"));
+      $("view-compare").classList.toggle("hidden", state.tab !== "compare");
+      $("view-bias").classList.toggle("hidden", state.tab !== "bias");
+      $("view-sim").classList.toggle("hidden", state.tab !== "sim");
+
+      if (state.tab === "supreme" || state.tab === "upper") {
+        const isSup = state.tab === "supreme";
+        const model = isSup ? state.supreme?.deepMlp : state.upper?.mlp;
+        $("net-title").textContent = isSup
+          ? "🟣 最上級ニューラルネットワーク構造マップ（48 → 128 → 96 → 48 → 1）"
+          : "🔴 上級ニューラルネットワーク構造マップ（48 → 64 → 32 → 1）";
+        drawNetworkCanvas("net-canvas", model, isSup);
+        drawHistogram(model, isSup);
+        renderFeatureBars(model, isSup);
+      } else if (state.tab === "compare") {
+        renderCompare();
+      } else if (state.tab === "bias") {
+        renderBiasTab();
+      } else if (state.tab === "sim") {
+        updateSim();
+      }
+    }
+
+    function loadJsonObject(obj) {
+      if (obj && obj.deepMlp && Array.isArray(obj.deepMlp.w1)) {
+        state.supreme = obj;
+      } else if (obj && obj.mlp && Array.isArray(obj.mlp.w1)) {
+        state.upper = obj;
+      }
+      updateSummaries();
+      renderActiveTab();
+    }
+
+    async function handleFiles(files) {
+      for (const f of files) {
+        try {
+          const txt = await f.text();
+          loadJsonObject(JSON.parse(txt));
+        } catch (e) {
+          alert(`${f.name} の読み込みに失敗しました: ${e.message}`);
+        }
+      }
+    }
+
+    // Wire events
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.tab = b.dataset.tab;
+        renderActiveTab();
+      });
+    });
+    document.querySelectorAll("#feat-cat-pills .pill").forEach((p) => {
+      p.addEventListener("click", () => {
+        document.querySelectorAll("#feat-cat-pills .pill").forEach((x) => x.classList.remove("active"));
+        p.classList.add("active");
+        state.cat = p.dataset.cat;
+        const isSup = state.tab === "supreme";
+        renderFeatureBars(isSup ? state.supreme?.deepMlp : state.upper?.mlp, isSup);
+      });
+    });
+    $("skill-bias-search").addEventListener("input", renderBiasTab);
+    $("btn-load-file").addEventListener("click", () => $("file-input").click());
+    $("file-input").addEventListener("change", (e) => { if (e.target.files.length) handleFiles(e.target.files); });
+
+    const drop = $("drop-banner");
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragover"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault(); drop.classList.remove("dragover");
+      if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+    });
+
+    // Hover tooltip on network canvas
+    const netCanvas = $("net-canvas");
+    const tip = $("net-tip");
+    netCanvas.addEventListener("mousemove", (e) => {
+      const rect = netCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hit = state.hoverNodes.find((n) => Math.hypot(n.x - mx, n.y - my) <= n.r + 3);
+      if (hit) {
+        const f = FEATURES[hit.idx];
+        tip.innerHTML = `<strong>#${f.idx} ${f.name}</strong><br/>第1層 重みL2ノルム: <code>${hit.norm.toFixed(4)}</code>`;
+        tip.style.left = `${Math.min(rect.width - 240, mx + 14)}px`;
+        tip.style.top = `${Math.max(8, my - 24)}px`;
+        tip.classList.remove("hidden");
+      } else {
+        tip.classList.add("hidden");
+      }
+    });
+    netCanvas.addEventListener("mouseleave", () => tip.classList.add("hidden"));
+    window.addEventListener("resize", renderActiveTab);
+
+    // Boot: auto-fetch default weights
+    initSimControls();
+    Promise.allSettled([
+      fetch("ai_weights.json").then((r) => r.ok ? r.json() : null),
+      fetch("ai_weights_supreme.json").then((r) => r.ok ? r.json() : null)
+    ]).then(([uRes, sRes]) => {
+      if (uRes.status === "fulfilled" && uRes.value) state.upper = uRes.value;
+      if (sRes.status === "fulfilled" && sRes.value) state.supreme = sRes.value;
+      updateSummaries();
+      renderActiveTab();
+    });
+  })();
+  </script>
+</body>
+</html>
