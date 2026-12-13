@@ -116,19 +116,37 @@
     refreshNpcDeckSelectors();
   }
 
-  const NPC_DIFF_DESCRIPTIONS = {
-    easy: "🟢 初級（ルーキー）：使えるスキルや回復を素直にランダム寄りで選択します。ルール練習や新編成の試し撃ちに最適です。",
-    normal: "🟡 中級（タクティシャン）：1手先の期待値計算・キルライン判定・［即効］連鎖を使って堅実に立ち回るバランス型NPCです。",
-    rl: "🔴 上級（NN 5,249パラ・47万戦）：48入力・5,249パラメータのMLPと2手先相手反撃読み＋撃破ターン予測(TTK)＆デメリット判定を搭載。47万戦のリーグ自己対戦で鍛えた強力AIです。",
-    supreme: "🟣 最上級（拡張NN 23,361パラ＋MCTS・127万戦）：48→128→96→48→1の4層LeakyReLU大型NN＋UCB1 MCTS＋2手先反撃読み＋撃破ターン予測(TTK)＆自滅回避を搭載した127.5万戦学習済み究極モデルです。"
-  };
+  function formatManGames(n) {
+    const v = Number(n) || 0;
+    if (v >= 10000) return `${(v / 10000).toFixed(1).replace(/\.0$/, "")}万戦`;
+    return `${v.toLocaleString()}戦`;
+  }
 
   function updateNpcDiffDescUi() {
     const sel = $("select-npc-difficulty");
     const box = $("npc-difficulty-desc");
     if (!sel || !box) return;
+    const st = AI && AI.getStats ? AI.getStats() : null;
+    const rlParams = st ? st.mlpParamCount.toLocaleString() : "5,249";
+    const rlEps = st ? formatManGames(st.mlpEpisodes) : "46.5万戦";
+    const supParams = st ? st.supremeParamCount.toLocaleString() : "23,361";
+    const supEps = st ? formatManGames(st.supremeEpisodes) : "127.5万戦";
+
+    // Keep dropdown option labels synced with live loaded weights
+    const optRl = sel.querySelector('option[value="rl"]');
+    const optSup = sel.querySelector('option[value="supreme"]');
+    if (optRl) optRl.textContent = `🔴 上級（NN ${rlParams}パラ・${rlEps}）`;
+    if (optSup) optSup.textContent = `🟣 最上級（拡張NN ${supParams}パラ＋MCTS・${supEps}）`;
+
+    const descriptions = {
+      easy: "🟢 初級（ルーキー）：使えるスキルや回復を素直にランダム寄りで選択します。ルール練習や新役職・新編成の試し撃ちに最適です。",
+      normal: "🟡 中級（タクティシャン）：1手先の期待値計算・キルライン判定・［即効］連鎖を使って堅実に立ち回るバランス型NPCです。",
+      rl: `🔴 上級（NN ${rlParams}パラ・${rlEps}）：48入力・${rlParams}パラメータのMLP＋2手先相手反撃読み＋撃破ターン予測(TTK)＆デメリット・自滅回避（奇妙な飲料など）を搭載。${rlEps}のリーグ自己対戦で鍛えた強力AIです。`,
+      supreme: `🟣 最上級（拡張NN ${supParams}パラ＋MCTS・${supEps}）：48→128→96→48→1の4層LeakyReLU大型NN（${supParams}パラメータ）＋UCB1 MCTS＋2手先反撃読み＋撃破ターン予測(TTK)＆デメリット・自滅回避を搭載した${supEps}学習済み究極モデルです。`
+    };
+
     const d = sel.value || "supreme";
-    box.textContent = NPC_DIFF_DESCRIPTIONS[d] || NPC_DIFF_DESCRIPTIONS.supreme;
+    box.textContent = descriptions[d] || descriptions.supreme;
     const colorMap = { easy: "#22c55e", normal: "#eab308", rl: "#ef4444", supreme: "#a855f7" };
     box.style.borderLeftColor = colorMap[d] || "#a855f7";
   }
@@ -137,7 +155,8 @@
     const el = $("npc-rl-stats-text");
     if (!el || !AI) return;
     const st = AI.getStats();
-    el.textContent = `🧠 上級NN(${st.mlpParamCount}パラ/${st.mlpEpisodes}戦) ｜ 最上級NN(${st.supremeParamCount}パラ/${st.supremeEpisodes}戦) ｜ 追加 ${st.onlineGames}戦`;
+    el.textContent = `🧠 上級NN(${st.mlpParamCount.toLocaleString()}パラ/${st.mlpEpisodes.toLocaleString()}戦) ｜ 最上級NN(${st.supremeParamCount.toLocaleString()}パラ/${st.supremeEpisodes.toLocaleString()}戦) ｜ 追加 ${st.onlineGames}戦`;
+    updateNpcDiffDescUi();
   }
 
   function refreshNpcDeckSelectors() {

@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261213c" />
+  <link rel="stylesheet" href="style.css?v=20261213d" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -114,7 +114,7 @@
             <div class="random-match-head">
               <div>
                 <h3>🤖 NPCと対戦（強化学習ソロモード）</h3>
-                <p class="muted small">初級／中級／上級NN（47万戦）／最上級NN＋MCTS（127万戦）の4段階NPCと対戦（自由編成・無法ではAI自動構築や保存済み20編成を指定可能）。</p>
+                <p class="muted small">初級／中級／上級NN（46.5万戦）／最上級NN＋MCTS（127.5万戦）の4段階NPCと対戦（撃破ターン予測(TTK)＆自滅回避搭載／自由編成・無法ではAI自動構築や保存済み20編成を指定可能）。</p>
               </div>
               <button id="btn-npc-start" class="btn btn-primary">🤖 NPCと対戦開始</button>
             </div>
@@ -124,8 +124,8 @@
                 <select id="select-npc-difficulty">
                   <option value="easy">🟢 初級（ルーキー）</option>
                   <option value="normal">🟡 中級（タクティシャン）</option>
-                  <option value="rl">🔴 上級（NN 5,249パラ・47万戦）</option>
-                  <option value="supreme" selected>🟣 最上級（拡張NN 23,361パラ＋MCTS・127万戦）</option>
+                  <option value="rl">🔴 上級（NN 5,249パラ・46.5万戦）</option>
+                  <option value="supreme" selected>🟣 最上級（拡張NN 23,361パラ＋MCTS・127.5万戦）</option>
                 </select>
               </div>
               <div id="npc1-deck-wrap" class="npc-ctrl-item hidden">
@@ -250,7 +250,7 @@
 
       <div id="setup-player-grid" class="setup-grid">
         <section class="panel">
-          <h3>1. 役職を選択（全13種）</h3>
+          <h3>1. 役職を選択（全15種）</h3>
           <div id="job-list" class="job-grid"></div>
         </section>
 
@@ -538,10 +538,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261213c"></script>
-  <script src="engine.js?v=20261213c"></script>
-  <script src="net.js?v=20261213c"></script>
-  <script src="ai.js?v=20261213c"></script>
-  <script src="app.js?v=20261213c"></script>
+  <script src="data.js?v=20261213d"></script>
+  <script src="engine.js?v=20261213d"></script>
+  <script src="net.js?v=20261213d"></script>
+  <script src="ai.js?v=20261213d"></script>
+  <script src="app.js?v=20261213d"></script>
 </body>
 </html>
