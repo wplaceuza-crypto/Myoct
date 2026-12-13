@@ -322,13 +322,17 @@ input[type="text"]:focus, textarea:focus {
 
 .setup-grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 14px;
+  align-items: start;
+}
+.setup-grid > .panel {
+  min-width: 0;
 }
 
 .job-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
 }
 
@@ -1137,10 +1141,10 @@ input[type="text"]:focus, textarea:focus {
   color: #fde68a;
 }
 
-.verify-picker { margin-top: 8px; }
+.verify-picker { margin-top: 8px; min-width: 0; }
 .verify-picker-list {
   margin-top: 8px;
-  max-height: 260px;
+  max-height: 440px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1152,6 +1156,7 @@ input[type="text"]:focus, textarea:focus {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   background: #131622;
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -1159,7 +1164,16 @@ input[type="text"]:focus, textarea:focus {
 }
 .picker-info { min-width: 0; flex: 1; }
 .picker-name { font-weight: 700; font-size: 0.82rem; }
-.picker-desc { font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-desc {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
 
 /* Draft Battle (20-card alternating pick) */
 .draft-turn-banner {
