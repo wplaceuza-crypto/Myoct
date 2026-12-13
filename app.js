@@ -940,6 +940,8 @@
     }
     if (p.marionetteSlowTurns > 0) tags.push(`🧵 操り人形(速度×0.6・残${p.marionetteSlowTurns})`);
     if (p.juggleActive) tags.push(`🎪 お手玉中(${p.juggleCount}回)`);
+    if (p.bleedGauge > 0) tags.push(`🩸 出血(${p.bleedGauge}/100)`);
+    if (p.fatalStanceActive) tags.push(`⚔️ 致命の構え(SPD+30/DEF+1・反撃)`);
     if (p.healBlockTurns > 0) tags.push(`💀 回復無効(残${p.healBlockTurns})`);
     if (p.purityImmuneTurns > 0) tags.push(`🕊️ 聖潔(残${p.purityImmuneTurns})`);
     if (p.freeWillTurns > 0) tags.push(`🛡️ 自由意志(残${p.freeWillTurns})`);

@@ -157,6 +157,8 @@ window.MYOCT_ENGINE = (function () {
       juggleActive: false, // 道化師「お手玉」継続中
       juggleCount: 0, // 道化師「お手玉」継続回数
       juggleUsedThisTurn: false, // 道化師「お手玉」1ターン1回制限
+      bleedGauge: 0, // 人狩り［出血］ゲージ(100で現在HP30%喪失)
+      fatalStanceActive: false, // 人狩り［致命の構え］(SPD+30/DEF+1・被弾反撃)
       activeLockonStacks: 0,
       pendingLockonStacks: 0,
       activeArcherCharge: false,
@@ -704,8 +706,8 @@ window.MYOCT_ENGINE = (function () {
     const jesterForm = (!hasWeaponOverride && p.jobId === "jester") ? (p.jesterWeapon || "dagger") : null;
     const baseAtkVal = p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.emperorGuardActive ? 6 : (jesterForm === "dagger" ? Math.max(1, 2 + (p.atk - 6)) : p.atk);
     let atk = baseAtkVal + p.thisRollAtkBuff + (p.lordOfSilenceTurns > 0 ? 1 : 0) + (jesterForm === "scythe" ? 2 : 0);
-    let def = p.def + (p.hellionDefActive ? 2 : 0) + (p.godsWarriorActive ? 1 : 0) + (p.revivalDanceActive ? 3 : 0);
-    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0) + (p.emperorGuardActive ? 15 : 0) + (jesterForm === "ball" ? 10 : jesterForm === "scythe" ? 15 : 0) + (p.revivalDanceActive ? 50 : 0);
+    let def = p.def + (p.hellionDefActive ? 2 : 0) + (p.godsWarriorActive ? 1 : 0) + (p.revivalDanceActive ? 3 : 0) + (p.fatalStanceActive ? 1 : 0);
+    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0) + (p.emperorGuardActive ? 15 : 0) + (jesterForm === "ball" ? 10 : jesterForm === "scythe" ? 15 : 0) + (p.revivalDanceActive ? 50 : 0) + (p.fatalStanceActive ? 30 : 0);
     let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50) + (p.lordOfSilenceTurns > 0 ? 15 : 0) + (jesterForm === "ball" ? -5 : 0);
 
     // 084 独裁政治 (passive while held in drawnSlots)
@@ -1062,7 +1064,57 @@ window.MYOCT_ENGINE = (function () {
     }
 
     checkDeathAndRevives(state, defender.index, isSelfSkill, notes);
+
+    // 人狩り passive: +20 ［出血］ on every damage dealt
+    if (!isSelfSkill && dmg > 0 && attacker && attacker.jobId === "manhunter" && defender.hp > 0 && attacker.index !== defender.index) {
+      addBleed(state, defender, 20, notes);
+    }
+
+    // 人狩り［致命の構え］counter-attack on taking damage
+    if (!isSelfSkill && !opts.isCounter && dmg > 0 && defender.fatalStanceActive && defender.hp > 0 && attacker && attacker.hp > 0 && attacker.index !== defender.index) {
+      defender.fatalStanceActive = false;
+      notes.push(`⚔️ ${defender.name}の［致命の構え］発動！［構え］を消費して${attacker.name}へ通常攻撃で反撃！`);
+      const cJob = DATA.getJob(defender.jobId);
+      const cStats = getEffectiveStats(defender);
+      const hasOverride = defender.scytheActive || defender.godsWarriorActive || defender.dragonSlayerActive || defender.emperorGuardActive || defender.phantomTwinActive;
+      const cHits = (defender.scytheActive || defender.godsWarriorActive || defender.dragonSlayerActive || defender.emperorGuardActive) ? 1 : defender.phantomTwinActive ? 2 : (cJob ? cJob.normalHits || 1 : 1);
+      const cMelee = hasOverride ? true : !(cJob && cJob.isRanged);
+      let cTotalHp = 0;
+      let cTotalAfter = 0;
+      for (let h = 0; h < cHits && attacker.hp > 0; h++) {
+        const hitOk = resolveAttackHit(state, defender, attacker, { isMelee: cMelee }, notes);
+        if (hitOk) {
+          const hitAtk = (!hasOverride && defender.jobId === "manhunter" && h === 1) ? Math.max(1, cStats.atk - 2) : cStats.atk;
+          const cres = applyDamage(state, attacker, hitAtk, {
+            ignoreDef: cJob ? cJob.ignoreDef || 0 : 0,
+            isSkillDamage: false,
+            attacker: defender,
+            isCounter: true
+          }, notes);
+          cTotalHp += cres.hpDamage;
+          cTotalAfter += cres.totalAfterDef;
+        }
+      }
+      if (cTotalAfter > 0) {
+        applyOnHitJobPassives(defender, attacker, cTotalHp, cTotalAfter, true, false, notes);
+      }
+    }
+
     return { totalAfterDef: dmg, hpDamage, shieldAbsorbed };
+  }
+
+  function addBleed(state, defender, amount, notes) {
+    if (!defender || defender.hp <= 0 || amount <= 0) return;
+    if (!canReceiveDebuff(defender)) return;
+    defender.bleedGauge = (defender.bleedGauge || 0) + amount;
+    notes.push(`🩸 ${defender.name}に［出血］+${amount}（計${defender.bleedGauge}/100）`);
+    while (defender.bleedGauge >= 100 && defender.hp > 0) {
+      defender.bleedGauge -= 100;
+      const loss = ceil(defender.hp * 0.3);
+      defender.hp = Math.max(0, defender.hp - loss);
+      notes.push(`🩸💥 ［出血］100到達！${defender.name}は現在体力30%（${loss}）を失った！（体力:${defender.hp}）`);
+      checkDeathAndRevives(state, defender.index, false, notes);
+    }
   }
 
   function resolveAttackHit(state, attacker, defender, opts, notes) {
@@ -1643,6 +1695,27 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
 
+      case "init_fatal_stance": {
+        if (canReceiveBuff(actor)) {
+          actor.fatalStanceActive = true;
+          notes.push(`⚔️ ［致命の構え］発動！（速度+30・防御+1 / 被弾時に構えを失い通常攻撃で反撃）`);
+        }
+        break;
+      }
+      case "init_fatal_sword": {
+        if (actor.fatalStanceActive) {
+          actor.fatalStanceActive = false;
+          notes.push(`⚡ ［構え］を消費して［致命の剣］が［即効］化！`);
+        }
+        for (let h = 0; h < 3 && opp.hp > 0; h++) {
+          const res = dealSkillAttack(4 + oh, 1, { isMelee: true });
+          if (res.hitAny && opp.hp > 0) {
+            addBleed(state, opp, 15, notes);
+          }
+        }
+        break;
+      }
+
       // --- Numbered Skills (001 - 064) ---
       case "001": {
         let cnt = 0;
@@ -2085,6 +2158,7 @@ window.MYOCT_ENGINE = (function () {
         actor.windToFlowerTurns = 0;
         actor.cloudsToMoonTurns = 0;
         actor.marionetteSlowTurns = 0;
+        actor.bleedGauge = 0;
         actor.purityImmuneTurns += 1;
         actor.purityTakenPenalty += 1;
         notes.push(`🕊️ 聖潔！デバフ全解除＆次ターン開始時までマイナス効果無効（被ダメ+${actor.purityTakenPenalty}）`);
@@ -2717,7 +2791,9 @@ window.MYOCT_ENGINE = (function () {
               const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
               if (hitOk) {
                 const extra = archerBonus + ninjaBonus + wingBonus + (h === 0 ? spikeBonus : 0);
-                const res = applyDamage(state, opp, aStats.atk + extra, {
+                const hasWepOverride = actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.emperorGuardActive || actor.phantomTwinActive;
+                const baseHitAtk = (!hasWepOverride && actor.jobId === "manhunter" && h === 1) ? Math.max(1, aStats.atk - 2) : aStats.atk;
+                const res = applyDamage(state, opp, baseHitAtk + extra, {
                   ignoreDef: job.ignoreDef || 0,
                   isSkillDamage: false,
                   attacker: actor
@@ -2879,7 +2955,8 @@ window.MYOCT_ENGINE = (function () {
         }
 
         const isWindCombo = skillDef.id === "init_wind_to_flower" && actor.usedCloudsToMoonLastRoll;
-        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence || isWindCombo;
+        const isFatalSwordQuick = skillDef.id === "init_fatal_sword" && actor.fatalStanceActive;
+        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence || isWindCombo || isFatalSwordQuick;
         if (isInstant) {
           if (actor.jobId === "sword_saint") {
             actor.atk += 1;
@@ -3093,6 +3170,7 @@ window.MYOCT_ENGINE = (function () {
         actor.windToFlowerTurns = 0;
         actor.cloudsToMoonTurns = 0;
         actor.marionetteSlowTurns = 0;
+        actor.bleedGauge = 0;
         actor.kickAccDebuffTurns = 0;
         actor.chargedTurns = 0;
         actor.interstellarTurns = 0;
