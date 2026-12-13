@@ -762,12 +762,117 @@ window.MYOCT_AI = (function () {
     return deepTrust * deepOut + (1 - deepTrust) * baseOut;
   }
 
+  function estimateTurnsToKill(sanState, attackerIdx, targetIdx) {
+    const atkP = sanState.players[attackerIdx];
+    const defP = sanState.players[targetIdx];
+    if (!atkP || !defP || atkP.hp <= 0 || defP.hp <= 0) return 12;
+
+    const aStats = ENG.getEffectiveStats(atkP);
+    const dStats = ENG.getEffectiveStats(defP);
+    const job = DATA.getJob(atkP.normalAttackJobId || atkP.jobId);
+
+    // Effective HP including shield & 071 再誕 revives
+    let effHp = defP.hp + (defP.shield || 0);
+    if (defP.rebirthStacks > 0) {
+      effHp += defP.rebirthStacks * Math.ceil(defP.maxHp * 0.5);
+    }
+
+    // Expected damage per turn (normal attack + ready burst skills)
+    const hits = (atkP.scytheActive || atkP.godsWarriorActive || atkP.dragonSlayerActive) ? 1 : atkP.phantomTwinActive ? 2 : (job.normalHits || 1);
+    const effDef = Math.max(0, dStats.def - (job.ignoreDef || 0));
+    const accRatio = dStats.spd <= 0 ? 1.0 : aStats.spd <= 0 ? 0.0 : clamp((aStats.acc * (aStats.spd / 100) * (100 / dStats.spd)) / 100, 0.1, 1.0);
+    let dpt = hits * Math.max(1, aStats.atk - effDef) * accRatio;
+    if (atkP.shieldSpikeBonus > 0) dpt += atkP.shieldSpikeBonus * accRatio;
+
+    // Ready offensive skills boost estimated DPT
+    const readySlots = [...(atkP.initialSlots || []), ...(atkP.drawnSlots || [])].filter(
+      (sl) => !sl.exiled && sl.cdRemaining === 0 && sl.skillId && sl.skillId !== "???"
+    );
+    let hasPierce = false;
+    for (const sl of readySlots) {
+      if (sl.skillId === "022") {
+        hasPierce = true;
+        dpt = Math.max(dpt, aStats.atk * clamp(accRatio + 0.3, 0.3, 1.0));
+      } else if (sl.skillId === "049") {
+        dpt = Math.max(dpt, Math.max(1, aStats.atk + 7 - effDef) * clamp(accRatio + 0.4, 0.4, 1.0));
+      } else if (sl.skillId === "073" && atkP.mana >= 3) {
+        const casts = atkP.mana >= 6 ? 3 : 2;
+        dpt = Math.max(dpt, casts * Math.max(1, aStats.atk - effDef) * accRatio);
+      } else if (sl.skillId === "081" && atkP.icicleAtkBonus > 0) {
+        dpt = Math.max(dpt, Math.max(1, atkP.icicleAtkBonus - effDef) * clamp((atkP.icicleAcc || 0) / 100, 0.1, 0.8));
+      } else if (sl.skillId === "init_sacred_mace" && atkP.mana >= 2) {
+        const bonus = atkP.usedSacredPrayerLastRoll ? Math.ceil(atkP.hp * 0.4) : 0;
+        dpt = Math.max(dpt, Math.max(1, 5 + bonus - effDef) * clamp(accRatio + 0.3, 0.3, 1.0));
+      }
+    }
+    if (atkP.shineWaveTurns > 0) dpt += (atkP.jobId === "priest" ? 4 : 3);
+    if (defP.chargedTurns > 0) dpt += 3;
+
+    let delay = 0;
+    if (atkP.coldSleepTurns > 0) delay += atkP.coldSleepTurns;
+    if (atkP.blindTurns > 0 && readySlots.length === 0) delay += atkP.blindTurns;
+    if (defP.starWingTurns > 0 && !hasPierce) delay += 1.2;
+    if ((defP.drawnSlots || []).some((sl) => sl.skillId === "092" && !sl.exiled)) delay += 0.7;
+
+    return clamp(effHp / Math.max(1, dpt) + delay, 0.5, 12);
+  }
+
+  function computeTacticalTtkAndDemerit(sanState, playerIdx) {
+    const me = sanState.players[playerIdx];
+    const opps = sanState.players.filter((p) => p.index !== playerIdx && p.hp > 0);
+    if (!me || me.hp <= 0 || opps.length === 0) return 0;
+
+    const myTtks = opps.map((o) => estimateTurnsToKill(sanState, playerIdx, o.index));
+    const oppTtks = opps.map((o) => estimateTurnsToKill(sanState, o.index, playerIdx));
+    const myMinTtk = Math.min(...myTtks);
+    const myAllKillTtk = myTtks.reduce((a, b) => a + b, 0);
+    const oppMinTtk = Math.min(...oppTtks);
+
+    // TTK race advantage: reward faster kill & slower opponent kill
+    let adj = clamp((oppMinTtk - myMinTtk) / 5.0, -0.45, 0.45);
+
+    // 102 奇妙な飲料 self-death demerit check vs TTK!
+    if (me.strangeDrinkDeathTurns > 0) {
+      const oppHasStall = opps.some((o) => o.rebirthStacks > 0 || o.starWingTurns > 0 || (o.drawnSlots || []).some((sl) => sl.skillId === "092" && !sl.exiled));
+      const canWinBeforeDeath = myAllKillTtk <= (me.strangeDrinkDeathTurns - 0.15) && !oppHasStall;
+      if (!canWinBeforeDeath) {
+        adj -= me.strangeDrinkDeathTurns === 1 ? 2.6 : 1.65;
+        if (opps.length >= 2) adj -= 0.6; // 3P suicide guard
+      } else {
+        adj += 0.2; // Genuine lethal OTK window!
+      }
+    }
+
+    // 082 コールドスリープ danger check (don't sleep if opponent kills you before waking!)
+    if (me.coldSleepTurns > 0 && oppMinTtk <= me.coldSleepTurns + 0.3) {
+      adj -= 0.85;
+    }
+
+    // 083 アイスメルティング / negative DEF danger
+    const myStats = ENG.getEffectiveStats(me);
+    if (myStats.def < 0 && oppMinTtk <= 2.2) {
+      adj -= 0.35;
+    }
+
+    // 103 背炎の陣 self-burn danger
+    if (me.backfireFieldTurns > 0 && me.hp <= myStats.atk * 2) {
+      adj -= 0.45;
+    }
+
+    // 014 大鎌 / 079 大剣 low-HP self-drain danger
+    if ((me.scytheActive || me.godsWarriorActive) && me.hp <= 6) {
+      adj -= 0.35;
+    }
+
+    return adj;
+  }
+
   function evalHeuristic(sanState, playerIdx) {
     if (sanState.phase === "finished") return sanState.winner === playerIdx ? 5.0 : -5.0;
     const me = sanState.players[playerIdx];
     if (!me || me.hp <= 0) return -5.0;
     const phi = extractFeatures(sanState, playerIdx);
-    return Math.tanh(dot(PRIOR_FEATURE_WEIGHTS, phi));
+    return Math.tanh(dot(PRIOR_FEATURE_WEIGHTS, phi)) + computeTacticalTtkAndDemerit(sanState, playerIdx);
   }
 
   // --- Legal Action Enumeration ---
@@ -864,9 +969,12 @@ window.MYOCT_AI = (function () {
   }
 
   function evaluateOpponentCounter(simAfterMyTurn, myIdx, weights, useSupreme = false, deepMlp = null) {
-    const evalState = (st) => useSupreme
-      ? (0.78 * supremeValueOfState(st, myIdx, deepMlp, weights) + 0.22 * evalHeuristic(st, myIdx))
-      : (0.72 * mlpValueOfState(st, myIdx, weights) + 0.28 * evalHeuristic(st, myIdx));
+    const evalState = (st) => {
+      const ttkAdj = computeTacticalTtkAndDemerit(st, myIdx);
+      return useSupreme
+        ? (0.76 * supremeValueOfState(st, myIdx, deepMlp, weights) + 0.24 * evalHeuristic(st, myIdx) + 0.55 * ttkAdj)
+        : (0.70 * mlpValueOfState(st, myIdx, weights) + 0.30 * evalHeuristic(st, myIdx) + 0.55 * ttkAdj);
+    };
 
     if (simAfterMyTurn.phase === "finished") {
       return simAfterMyTurn.winner === myIdx ? 5.0 : -5.0;
@@ -932,14 +1040,14 @@ window.MYOCT_AI = (function () {
     if (mode === "supreme") {
       const baseEval = useCounterPly
         ? evaluateOpponentCounter(sim, npcIdx, weights, true, deepMlp)
-        : (0.78 * supremeValueOfState(sim, npcIdx, deepMlp, weights) + 0.22 * evalHeuristic(sim, npcIdx));
+        : (0.76 * supremeValueOfState(sim, npcIdx, deepMlp, weights) + 0.24 * evalHeuristic(sim, npcIdx) + 0.55 * computeTacticalTtkAndDemerit(sim, npcIdx));
       return baseEval + (action.type === "wait" ? -0.2 : 0);
     }
 
     if (mode === "apex" || mode === "rl") {
       const baseEval = useCounterPly
         ? evaluateOpponentCounter(sim, npcIdx, weights, false, null)
-        : (0.72 * mlpValueOfState(sim, npcIdx, weights) + 0.28 * evalHeuristic(sim, npcIdx));
+        : (0.70 * mlpValueOfState(sim, npcIdx, weights) + 0.30 * evalHeuristic(sim, npcIdx) + 0.55 * computeTacticalTtkAndDemerit(sim, npcIdx));
       return baseEval + (action.type === "wait" ? -0.2 : 0);
     }
 
