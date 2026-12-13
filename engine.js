@@ -80,6 +80,14 @@ window.MYOCT_ENGINE = (function () {
       dragonSlayerNormalJustUsed: false,
       dragonSlayerStrikePending: false,
       dragonSlayerStrikeReady: false,
+      emperorGuardActive: false, // 104 エンペラーズ・ガード［近衛装備］
+      emperorShieldGuardActive: false, // 104 盾ガード（被ダメ-80%）
+      pendingMoonlight: false, // 獣人 初期スキル［月光］
+      activeMoonlight: false,
+      usedCloudsToMoonThisRoll: false, // 幽閉術師 初期スキル連携
+      usedCloudsToMoonLastRoll: false,
+      windToFlowerTurns: 0, // 華には風と (速度-30%)
+      cloudsToMoonTurns: 0, // 月には叢雲 (最終与ダメ-30%)
       icicleAtkBonus: 0, // 081 つらら落とし
       icicleAcc: 0,
       coldSleepTurns: 0, // 082 コールドスリープ
@@ -504,6 +512,18 @@ window.MYOCT_ENGINE = (function () {
       p.jobRevealed = true;
       p.initialSlots = job.initialSkills.map((id) => createSkillSlot(id, true));
       p.drawnSlots = p.draftSkillIds.map((id) => createSkillSlot(id, false));
+      // 獣人 passive: at battle start, randomly exile 2 drawn skills
+      if (p.jobId === "beastman" && p.drawnSlots.length > 0) {
+        const idxs = p.drawnSlots.map((_, idx) => idx);
+        for (let k = idxs.length - 1; k > 0; k--) {
+          const r = randInt(0, k);
+          [idxs[k], idxs[r]] = [idxs[r], idxs[k]];
+        }
+        const toExile = idxs.slice(0, Math.min(2, idxs.length));
+        for (const ei of toExile) {
+          p.drawnSlots[ei].exiled = true;
+        }
+      }
     }
 
     const withTie = state.players.map((p) => ({ idx: p.index, spd: p.spd, r: Math.random() }));
@@ -554,6 +574,7 @@ window.MYOCT_ENGINE = (function () {
 
     // "Until next turn starts" buffs expire cleanly here
     actor.hellionDefActive = false;
+    actor.emperorShieldGuardActive = false;
     if (actor.purityImmuneTurns > 0) actor.purityImmuneTurns -= 1;
     if (actor.silenceTurns > 0) actor.silenceTurns -= 1;
 
@@ -640,9 +661,9 @@ window.MYOCT_ENGINE = (function () {
   function getEffectiveStats(p) {
     const ignoreDebuffs = p.frankensteinActiveTurns > 0;
 
-    let atk = (p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.atk) + p.thisRollAtkBuff + (p.lordOfSilenceTurns > 0 ? 1 : 0);
+    let atk = (p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.emperorGuardActive ? 6 : p.atk) + p.thisRollAtkBuff + (p.lordOfSilenceTurns > 0 ? 1 : 0);
     let def = p.def + (p.hellionDefActive ? 2 : 0) + (p.godsWarriorActive ? 1 : 0);
-    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0);
+    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0) + (p.emperorGuardActive ? 15 : 0);
     let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50) + (p.lordOfSilenceTurns > 0 ? 15 : 0);
 
     // 084 独裁政治 (passive while held in drawnSlots)
@@ -677,6 +698,7 @@ window.MYOCT_ENGINE = (function () {
       if (p.gravityTurns > 0) spd -= ceil(p.maxHp / 5);
       if (p.solarEclipseTurns > 0 && p.solarEclipseSpdPenalty > 0) spd -= p.solarEclipseSpdPenalty;
       if (p.propagandaTurns > 0) spd = ceil(spd * 0.75);
+      if (p.windToFlowerTurns > 0) spd = ceil(spd * 0.7);
       if (p.blazingFlameDebuffTurns > 0) spd = ceil(spd * 0.7);
       if (p.cosmicSlowStacks > 0) {
         spd = ceil(spd * Math.pow(0.8, p.cosmicSlowStacks));
@@ -691,6 +713,9 @@ window.MYOCT_ENGINE = (function () {
     if (p.inciteTurns > 0) {
       atk = ceil(atk * 1.3);
       spd = ceil(spd * 1.3);
+    }
+    if (p.activeMoonlight) {
+      atk = ceil(atk * 1.3);
     }
     if (p.blazingFlameBuffTurns > 0) {
       spd = ceil(spd * 1.3);
@@ -895,9 +920,15 @@ window.MYOCT_ENGINE = (function () {
       dmg = Math.max(0, dmg);
     }
 
-    // 056 ヘリオンの拒食 (-20% final damage)
+    // 056 ヘリオンの拒食 (-30% final damage) & 104 盾ガード (-80% final damage) & 月には叢雲 (-30% final damage)
+    if (attacker && attacker.cloudsToMoonTurns > 0 && dmg > 0) {
+      dmg = ceil(dmg * 0.7);
+    }
     if (!pierceAll && defender.hellionDefActive && dmg > 0) {
       dmg = ceil(dmg * 0.7);
+    }
+    if (!pierceAll && defender.emperorShieldGuardActive && dmg > 0) {
+      dmg = ceil(dmg * 0.2);
     }
     // 058 聖潔 penalty (+1 final damage per use)
     if (!isSelfSkill && defender.purityTakenPenalty > 0 && dmg > 0) {
@@ -1087,6 +1118,11 @@ window.MYOCT_ENGINE = (function () {
       player.dragonSlayerStrikeReady = false;
       removed.push("大斧槍");
     }
+    if (except !== "emperor_guard" && player.emperorGuardActive) {
+      player.emperorGuardActive = false;
+      player.emperorShieldGuardActive = false;
+      removed.push("近衛装備");
+    }
     if (notes && removed.length > 0) {
       notes.push(`🔄 装備中だった［${removed.join("・")}］が上書き解除された！`);
     }
@@ -1100,6 +1136,8 @@ window.MYOCT_ENGINE = (function () {
       () => { if (target.scytheActive) { target.scytheActive = false; return true; } return false; },
       () => { if (target.godsWarriorActive) { target.godsWarriorActive = false; return true; } return false; },
       () => { if (target.dragonSlayerActive) { target.dragonSlayerActive = false; target.dragonSlayerNormalCd = 0; target.dragonSlayerStrikeReady = false; target.dragonSlayerStrikePending = false; return true; } return false; },
+      () => { if (target.emperorGuardActive) { target.emperorGuardActive = false; target.emperorShieldGuardActive = false; return true; } return false; },
+      () => { if (target.activeMoonlight || target.pendingMoonlight) { target.activeMoonlight = false; target.pendingMoonlight = false; return true; } return false; },
       () => { if (target.phantomTwinActive) { target.phantomTwinActive = false; return true; } return false; },
       () => { if (target.thousandWingsTurns > 0) { target.thousandWingsTurns = 0; target.thousandWingsSpd = 0; target.thousandWingsAtkReady = false; return true; } return false; },
       () => { if (target.dragonDescentStacks > 0) { target.dragonDescentStacks = 0; return true; } return false; },
@@ -1272,6 +1310,7 @@ window.MYOCT_ENGINE = (function () {
     const opp = getTargetOpponent(state, actorIdx, targetIdx);
     const aStats = getEffectiveStats(actor);
     const oh = actor.overheatBonus; // 047 オーバーヒート bonus
+    const db = actor.jobId === "imprisoner" ? 1 : 0; // 幽閉術師 passive: all inflicted debuffs/obstructions +1 turn
     const archerBonus = actor.activeArcherCharge ? 4 : 0;
     const ninjaBonus = getNinjaSpeedBonus(actor, opp);
     const isBasicSkill = slot ? slot.isInitial : false;
@@ -1408,6 +1447,40 @@ window.MYOCT_ENGINE = (function () {
         dealSkillAttack(5 + bonus, 1, { isMelee: true, overrideAcc: aStats.acc + hpAccBonus });
         break;
       }
+      case "init_scratch": {
+        const dmg = ceil(aStats.atk * 0.8);
+        notes.push(`🐺 ［ひっかき］攻撃力×0.8(${dmg})の2連撃！`);
+        dealSkillAttack(dmg, 2, { isMelee: true });
+        break;
+      }
+      case "init_moonlight": {
+        if (canReceiveBuff(actor)) {
+          actor.pendingMoonlight = true;
+          notes.push(`🌙 ［月光］次のロル、攻撃力×1.3！`);
+        }
+        break;
+      }
+      case "init_wind_to_flower": {
+        if (canReceiveDebuff(opp)) {
+          const dur = 1 + oh + db;
+          opp.windToFlowerTurns += dur;
+          notes.push(`🌸 ［華には風と］${opp.name}に${dur}ターン速度-30%を付与！`);
+        } else {
+          notes.push(`✨ ${opp.name}はデバフを無効化した！`);
+        }
+        break;
+      }
+      case "init_clouds_to_moon": {
+        actor.usedCloudsToMoonThisRoll = true;
+        if (canReceiveDebuff(opp)) {
+          const dur = 2 + oh + db;
+          opp.cloudsToMoonTurns += dur;
+          notes.push(`☁️ ［月には叢雲］${opp.name}に${dur}ターン最終与ダメージ-30%を付与！`);
+        } else {
+          notes.push(`✨ ${opp.name}はデバフを無効化した！`);
+        }
+        break;
+      }
 
       // --- Numbered Skills (001 - 064) ---
       case "001": {
@@ -1482,8 +1555,8 @@ window.MYOCT_ENGINE = (function () {
           actor.healBlockTurns += 4 + oh;
           notes.push(`💀 1d2→[1] ${actor.name}に${4 + oh}ロル間「回復無効」付与！`);
         } else if (canReceiveDebuff(opp)) {
-          opp.healBlockTurns += 4 + oh;
-          notes.push(`💀 1d2→[2] ${opp.name}に${4 + oh}ロル間「回復無効」付与！`);
+          opp.healBlockTurns += 4 + oh + db;
+          notes.push(`💀 1d2→[2] ${opp.name}に${4 + oh + db}ロル間「回復無効」付与！`);
         }
         break;
       }
@@ -1553,8 +1626,8 @@ window.MYOCT_ENGINE = (function () {
         break;
       case "019":
         if (canReceiveDebuff(opp)) {
-          opp.propagandaTurns += 3 + oh;
-          notes.push(`📢 ${3 + oh}ロル間、${opp.name}の速度×0.75！`);
+          opp.propagandaTurns += 3 + oh + db;
+          notes.push(`📢 ${3 + oh + db}ロル間、${opp.name}の速度×0.75！`);
         }
         break;
       case "020":
@@ -1601,8 +1674,8 @@ window.MYOCT_ENGINE = (function () {
       }
       case "027":
         actor.gravityTurns += 3 + oh;
-        if (canReceiveDebuff(opp)) opp.gravityTurns += 3 + oh;
-        notes.push(`🪐 ［万有引力の法則］！${3 + oh}ロル間、両者の速度が最大体力÷5分低下！`);
+        if (canReceiveDebuff(opp)) opp.gravityTurns += 3 + oh + db;
+        notes.push(`🪐 ［万有引力の法則］！${3 + oh}ロル間（相手${3 + oh + db}ロル）、両者の速度が最大体力÷5分低下！`);
         break;
       case "028": {
         const val = ceil(actor.maxHp * 0.75) + oh;
@@ -1684,7 +1757,7 @@ window.MYOCT_ENGINE = (function () {
         healPlayer(actor, 6 + oh, notes);
         if (canReceiveBuff(actor)) actor.blazingFlameBuffTurns = 2;
         if (canReceiveDebuff(opp)) {
-          opp.blazingFlameDebuffTurns = 1;
+          opp.blazingFlameDebuffTurns = 1 + db;
           gainMana(state, opp, -(3 + oh), true, notes);
         }
         notes.push(`🔥 煌天を穿つ烈火！自身強化＆相手弱体＋マナ消却！`);
@@ -1700,8 +1773,8 @@ window.MYOCT_ENGINE = (function () {
       case "040":
         dealSkillAttack(1, 1, { isMelee: false });
         if (canReceiveDebuff(opp)) {
-          opp.blindTurns += 2 + oh;
-          notes.push(`🌑 ${opp.name}は${2 + oh}ロル間、通常攻撃不可＆確定率-40%！`);
+          opp.blindTurns += 2 + oh + db;
+          notes.push(`🌑 ${opp.name}は${2 + oh + db}ロル間、通常攻撃不可＆確定率-40%！`);
         }
         break;
       case "041":
@@ -1848,6 +1921,8 @@ window.MYOCT_ENGINE = (function () {
         actor.nextSkillNegatedStacks = 0;
         actor.blazingFlameDebuffTurns = 0;
         actor.blindTurns = 0;
+        actor.windToFlowerTurns = 0;
+        actor.cloudsToMoonTurns = 0;
         actor.purityImmuneTurns += 1;
         actor.purityTakenPenalty += 1;
         notes.push(`🕊️ 聖潔！デバフ全解除＆次ターン開始時までマイナス効果無効（被ダメ+${actor.purityTakenPenalty}）`);
@@ -1873,7 +1948,7 @@ window.MYOCT_ENGINE = (function () {
             if (pl.index === actor.index) {
               pl.silenceTurns += 1 + oh;
             } else if (canReceiveDebuff(pl)) {
-              pl.silenceTurns += 2 + oh;
+              pl.silenceTurns += 2 + oh + db;
             }
           }
           notes.push(`🔇 コールオブサイレンス！次ターン開始時まで全員スキル発動不可！`);
@@ -2153,9 +2228,9 @@ window.MYOCT_ENGINE = (function () {
         if (!canReceiveDebuff(opp)) {
           notes.push(`✨ ${opp.name}はデバフを無効化した！`);
         } else {
-          opp.interstellarSpdTurns += 1 + oh;
-          opp.interstellarTurns += 2 + oh;
-          notes.push(`🌌 ［インターステラー］${opp.name}を${1 + oh}ターン速度0＆${2 + oh}ターンスキルCT経過停止にした！`);
+          opp.interstellarSpdTurns += 1 + oh + db;
+          opp.interstellarTurns += 2 + oh + db;
+          notes.push(`🌌 ［インターステラー］${opp.name}を${1 + oh + db}ターン速度0＆${2 + oh + db}ターンスキルCT経過停止にした！`);
         }
         break;
       }
@@ -2278,9 +2353,9 @@ window.MYOCT_ENGINE = (function () {
         actor.solarEclipseTurns += dur;
         actor.solarEclipseSpdPenalty = Math.max(actor.solarEclipseSpdPenalty, myPen);
         if (canReceiveDebuff(opp)) {
-          opp.solarEclipseTurns += dur;
+          opp.solarEclipseTurns += dur + db;
           opp.solarEclipseSpdPenalty = Math.max(opp.solarEclipseSpdPenalty, oppPen);
-          notes.push(`🌑 ［日蝕］${dur}ターンの間、双方に現在体力5%継続ダメージ＆速度低下（${actor.name}:-${myPen} / ${opp.name}:-${oppPen}）！`);
+          notes.push(`🌑 ［日蝕］${dur}ターン（相手${dur + db}ターン）の間、双方に現在体力5%継続ダメージ＆速度低下（${actor.name}:-${myPen} / ${opp.name}:-${oppPen}）！`);
         } else {
           notes.push(`🌑 ［日蝕］${dur}ターンの間、${actor.name}に現在体力5%継続ダメージ＆速度-${myPen}（${opp.name}はデバフ無効）！`);
         }
@@ -2292,7 +2367,7 @@ window.MYOCT_ENGINE = (function () {
         } else if (!canReceiveDebuff(opp)) {
           notes.push(`✨ ${opp.name}はデバフを無効化した！`);
         } else {
-          const dur = 4 + oh;
+          const dur = 4 + oh + db;
           opp.greatMistakeTurns += dur;
           notes.push(`🩸 ［大いなる過ち］${opp.name}に${dur}ターンの間、毎ターン2固定ダメージ（終了時1d2で2なら1ターン回復無効）！`);
         }
@@ -2310,9 +2385,9 @@ window.MYOCT_ENGINE = (function () {
           notes.push(`💨 ${opp.name}に解除できるバフ・特殊状態はなかった。`);
         }
         if (canReceiveDebuff(opp)) {
-          opp.healBlockTurns += dur;
-          opp.manaBlockTurns += dur;
-          notes.push(`🚫 ${opp.name}に${dur}ターン回復不能＆マナ獲得不能を付与！`);
+          opp.healBlockTurns += dur + db;
+          opp.manaBlockTurns += dur + db;
+          notes.push(`🚫 ${opp.name}に${dur + db}ターン回復不能＆マナ獲得不能を付与！`);
         } else {
           notes.push(`✨ ${opp.name}はデバフを無効化した！`);
         }
@@ -2355,10 +2430,28 @@ window.MYOCT_ENGINE = (function () {
         const dur = 2 + oh;
         actor.backfireFieldTurns += dur;
         if (canReceiveDebuff(opp)) {
-          opp.backfireFieldTurns += dur;
-          notes.push(`🔥 ［背炎の陣］${dur}ターンの間、お互いの確定率+20%＆スキル使用時に自身の攻撃力分ダメージ＆最大体力減少！`);
+          opp.backfireFieldTurns += dur + db;
+          notes.push(`🔥 ［背炎の陣］${dur}ターン（相手${dur + db}ターン）の間、お互いの確定率+20%＆スキル使用時に自身の攻撃力分ダメージ＆最大体力減少！`);
         } else {
           notes.push(`🔥 ［背炎の陣］${dur}ターンの間、${actor.name}に確定率+20%＆スキル使用ペナルティ（${opp.name}はデバフ無効）！`);
+        }
+        break;
+      }
+      case "104": {
+        if (!actor.emperorGuardActive) {
+          clearEquippedWeapons(actor, notes, "emperor_guard");
+          actor.emperorGuardActive = true;
+          notes.push(`🛡️⚔️ ［エンペラーズ・ガード］近衛装備を装着！（攻撃力6・速度+15 / 待機ターンに盾ガードで被ダメ-80%）`);
+        } else {
+          let reduced = 0;
+          for (const sl of [...actor.initialSlots, ...actor.drawnSlots]) {
+            if (sl.skillId !== "104" && sl.cdRemaining > 0) {
+              sl.cdRemaining = Math.max(0, sl.cdRemaining - 1);
+              reduced++;
+            }
+          }
+          if (slot) slot.exiled = true;
+          notes.push(`🛡️⏳ ［エンペラーズ・ガード］再使用！全スキルのCTを1ターン短縮（対象${reduced}個）し、このスキルは［除外］された！`);
         }
         break;
       }
@@ -2437,10 +2530,10 @@ window.MYOCT_ENGINE = (function () {
           }
         }
       } else {
-        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.phantomTwinActive ? "双剣" : job.weapon}）${targetTag}`;
+        actionTitle = `通常攻撃（${actor.scytheActive ? "大鎌" : actor.godsWarriorActive ? "大剣" : actor.dragonSlayerActive ? "大斧槍" : actor.emperorGuardActive ? "近衛装備" : actor.phantomTwinActive ? "双剣" : job.weapon}）${targetTag}`;
         if (!tryTriggerVoid(state, opp, notes, actionTitle)) {
-          const hits = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
-          const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.phantomTwinActive) ? true : !job.isRanged;
+          const hits = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.emperorGuardActive) ? 1 : actor.phantomTwinActive ? 2 : (job.normalHits || 1);
+          const isMelee = (actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.emperorGuardActive || actor.phantomTwinActive) ? true : !job.isRanged;
           const wingBonus = actor.thousandWingsAtkReady ? ceil(aStats.spd * 0.05) : 0;
           if (actor.thousandWingsAtkReady) actor.thousandWingsAtkReady = false;
           const spikeBonus = actor.shieldSpikeBonus > 0 ? actor.shieldSpikeBonus : 0;
@@ -2525,6 +2618,10 @@ window.MYOCT_ENGINE = (function () {
         actor.shield += 4;
         notes.push(`🐉 ［大斧槍］力を溜めた！シールド+4＆次ターン［龍殺し］が使用可能！`);
       }
+      if (actor.emperorGuardActive && !actor.usedBonusActionThisRoll && !actor.bonusActionAvailable) {
+        actor.emperorShieldGuardActive = true;
+        notes.push(`🛡️ ［近衛の盾］盾ガード展開！次ターン開始時まで被ダメージ-80%！`);
+      }
     } else if (action.type === "skill") {
       const allSlots = [...actor.initialSlots, ...actor.drawnSlots];
       const slot = allSlots.find((s) => s.skillId === action.skillId && !s.exiled);
@@ -2589,7 +2686,8 @@ window.MYOCT_ENGINE = (function () {
           notes.push(`🔥 ［放火］発動！最大体力を ${burnMax} 失った（最大体力:${actor.maxHp}）`);
         }
 
-        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence;
+        const isWindCombo = skillDef.id === "init_wind_to_flower" && actor.usedCloudsToMoonLastRoll;
+        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence || isWindCombo;
         if (isInstant) {
           if (actor.jobId === "sword_saint") {
             actor.atk += 1;
@@ -2800,6 +2898,8 @@ window.MYOCT_ENGINE = (function () {
         actor.nextSkillNegatedStacks = 0;
         actor.blazingFlameDebuffTurns = 0;
         actor.blindTurns = 0;
+        actor.windToFlowerTurns = 0;
+        actor.cloudsToMoonTurns = 0;
         actor.kickAccDebuffTurns = 0;
         actor.chargedTurns = 0;
         actor.interstellarTurns = 0;
@@ -2926,6 +3026,8 @@ window.MYOCT_ENGINE = (function () {
     if (actor.blazingFlameBuffTurns > 0) actor.blazingFlameBuffTurns -= 1;
     if (actor.blazingFlameDebuffTurns > 0) actor.blazingFlameDebuffTurns -= 1;
     if (actor.blindTurns > 0) actor.blindTurns -= 1;
+    if (actor.windToFlowerTurns > 0) actor.windToFlowerTurns -= 1;
+    if (actor.cloudsToMoonTurns > 0) actor.cloudsToMoonTurns -= 1;
     if (actor.kickAccDebuffTurns > 0) actor.kickAccDebuffTurns -= 1;
     if (actor.chargedTurns > 0) actor.chargedTurns -= 1;
     if (actor.interstellarTurns > 0) actor.interstellarTurns -= 1;
@@ -3069,8 +3171,10 @@ window.MYOCT_ENGINE = (function () {
       }
     }
 
-    // Mana regen (+1, or +2 for 神官) at end of own roll (shield now halves at start of next own turn!)
-    gainMana(state, actor, actor.jobId === "priest" ? 2 : 1, false, endNotes);
+    // Mana regen (+1, or +2 for 神官; 獣人 gains 0!) at end of own roll
+    if (actor.jobId !== "beastman") {
+      gainMana(state, actor, actor.jobId === "priest" ? 2 : 1, false, endNotes);
+    }
     // 092 虚無 penalty: first 3 own turns, -1 mana per turn (private log so it stays secret)
     if (actor.turn <= 3 && !state.settings.verifyMode && actor.drawnSlots.some((s) => s.skillId === "092" && !s.exiled)) {
       actor.mana = Math.max(0, actor.mana - 1);
@@ -3087,6 +3191,10 @@ window.MYOCT_ENGINE = (function () {
     actor.attackedThisRoll = false;
     actor.usedSacredPrayerLastRoll = actor.usedSacredPrayerThisRoll;
     actor.usedSacredPrayerThisRoll = false;
+    actor.usedCloudsToMoonLastRoll = actor.usedCloudsToMoonThisRoll;
+    actor.usedCloudsToMoonThisRoll = false;
+    actor.activeMoonlight = actor.pendingMoonlight;
+    actor.pendingMoonlight = false;
     actor.bonusActionAvailable = false;
     actor.usedBonusActionThisRoll = false;
     actor.thisRollAtkBuff = 0;

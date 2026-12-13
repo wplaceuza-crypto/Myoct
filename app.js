@@ -906,6 +906,11 @@
     if (p.usedSacredPrayerLastRoll) tags.push(`🙏 祈り連携待機`);
     if (p.silenceTurns > 0) tags.push(`🔇 静寂(残${p.silenceTurns})`);
     if (p.lordOfSilenceTurns > 0) tags.push(`👑 静寂の諸王(残${p.lordOfSilenceTurns})`);
+    if (p.emperorGuardActive) tags.push(`🛡️ 近衛装備(ATK6/SPD+15)`);
+    if (p.emperorShieldGuardActive) tags.push(`🛡️ 盾ガード(-80%)`);
+    if (p.activeMoonlight) tags.push(`🌙 月光(ATK×1.3)`);
+    if (p.windToFlowerTurns > 0) tags.push(`🌸 華には風と(速度-30%・残${p.windToFlowerTurns})`);
+    if (p.cloudsToMoonTurns > 0) tags.push(`☁️ 月には叢雲(与ダメ-30%・残${p.cloudsToMoonTurns})`);
     if (p.healBlockTurns > 0) tags.push(`💀 回復無効(残${p.healBlockTurns})`);
     if (p.purityImmuneTurns > 0) tags.push(`🕊️ 聖潔(残${p.purityImmuneTurns})`);
     if (p.freeWillTurns > 0) tags.push(`🛡️ 自由意志(残${p.freeWillTurns})`);

@@ -237,6 +237,42 @@ window.MYOCT_DATA = (function () {
       initialSkills: ["init_sacred_prayer", "init_sacred_mace"]
     },
     {
+      id: "beastman",
+      name: "獣人",
+      weapon: "爪",
+      icon: "🐺",
+      hp: 47,
+      atk: 10,
+      def: 1,
+      spd: 130,
+      acc: 40,
+      mana: 0,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "野性",
+      passiveDesc: "戦闘開始時、ランダムなスキル2つに［除去］を付与し除外する。ロル終了時にマナを得られない。",
+      initialSkills: ["init_scratch", "init_moonlight"]
+    },
+    {
+      id: "imprisoner",
+      name: "幽閉術師",
+      weapon: "大剣くらいでかい筆",
+      icon: "🖌️",
+      hp: 40,
+      atk: 3,
+      def: 0,
+      spd: 115,
+      acc: 32,
+      mana: 5,
+      normalHits: 1,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "幽閉",
+      passiveDesc: "自分が付与する全てのデバフや妨害の効果時間+1ターン。",
+      initialSkills: ["init_wind_to_flower", "init_clouds_to_moon"]
+    },
+    {
       id: "verify_dummy",
       name: "検証用ダミー",
       weapon: "サンドバッグ",
@@ -431,6 +467,53 @@ window.MYOCT_DATA = (function () {
       tags: [],
       isMelee: true,
       desc: "現在体力40%分の確定率ボーナスを得て5ダメージを与える。前のターンに神聖な祈りを使ったなら現在体力40%分の追加ダメージ。"
+    },
+    {
+      id: "init_scratch",
+      no: "初期",
+      name: "ひっかき",
+      category: "attack",
+      categoryLabel: "多段ATK",
+      cost: 0,
+      cd: 2,
+      tags: [],
+      isMelee: true,
+      desc: "通常攻撃を2回行う。ただし攻撃力は×0.8（切り上げ）として扱う。"
+    },
+    {
+      id: "init_moonlight",
+      no: "初期",
+      name: "月光",
+      category: "buff",
+      categoryLabel: "自己強化",
+      cost: 0,
+      cd: 5,
+      tags: [],
+      desc: "次のロル、あなたの攻撃力を×1.3（切り上げ）する。"
+    },
+    {
+      id: "init_wind_to_flower",
+      no: "初期",
+      name: "華には風と",
+      category: "obstruction",
+      categoryLabel: "妨害",
+      cost: 3,
+      cd: 3,
+      tags: [],
+      isMelee: true,
+      desc: "前のターンで「月には叢雲」を使用したなら［即効］を得る。筆で相手を一閃し、1ターン速度-30%を与える。"
+    },
+    {
+      id: "init_clouds_to_moon",
+      no: "初期",
+      name: "月には叢雲",
+      category: "obstruction",
+      categoryLabel: "妨害",
+      cost: 2,
+      cd: 2,
+      tags: [],
+      isMelee: true,
+      desc: "筆で相手を一薙ぎし、2ターン相手の最終与ダメージ-30%。"
     }
   ];
 
@@ -974,6 +1057,11 @@ window.MYOCT_DATA = (function () {
       id: "103", no: "103", name: "背炎の陣", category: "obstruction", categoryLabel: "強化・妨害",
       cost: 0, cd: 5, tags: [],
       desc: "2ターンの間、お互いの確定率+20%。ペナルティ：2ターンの間、お互いはスキル（通常攻撃を除く）を使うと自身の攻撃力分のダメージを受け、その分だけ最大体力を失う。"
+    },
+    {
+      id: "104", no: "104", name: "エンペラーズ・ガード", category: "defense", categoryLabel: "武装・防御",
+      cost: 0, cd: 3, tags: [],
+      desc: "近衛の兜・片手剣・片手盾を装備する（攻撃力6の1回攻撃・速度+15）。何もせず終了したターンは盾ガードで被ダメ-80%。再使用時に全スキルCTを1短縮し、このスキルは［除外］される。"
     }
   ];
 
