@@ -771,10 +771,13 @@ window.MYOCT_AI = (function () {
     const dStats = ENG.getEffectiveStats(defP);
     const job = DATA.getJob(atkP.normalAttackJobId || atkP.jobId);
 
-    // Effective HP including shield & 071 再誕 revives
+    // Effective HP including shield, 071 再誕, and 不死鳥 リザレクション
     let effHp = defP.hp + (defP.shield || 0);
     if (defP.rebirthStacks > 0) {
       effHp += defP.rebirthStacks * Math.ceil(defP.maxHp * 0.5);
+    }
+    if (defP.resurrectionStacks > 0) {
+      effHp += defP.resurrectionStacks * Math.max(2, Math.ceil(defP.maxHp * 0.35));
     }
 
     // Expected damage per turn (normal attack + ready burst skills)
@@ -843,9 +846,33 @@ window.MYOCT_AI = (function () {
       }
     }
 
-    // 082 コールドスリープ danger check (don't sleep if opponent kills you before waking!)
-    if (me.coldSleepTurns > 0 && oppMinTtk <= me.coldSleepTurns + 0.3) {
-      adj -= 0.85;
+    // 082 コールドスリープ: penalize lethal sleep, reward safe recovery sleep
+    if (me.coldSleepTurns > 0) {
+      if (oppMinTtk <= me.coldSleepTurns + 0.3) {
+        adj -= 0.85;
+      } else if (oppMinTtk >= me.coldSleepTurns + 1.0 && me.hp < me.maxHp * 0.7) {
+        adj += 0.24;
+      }
+    }
+
+    // 015 星を呑む翼: value absorption & counter-burst when opponent is threatening attack
+    if (me.starWingTurns > 0) {
+      const oppActive = opps.some((o) => o.coldSleepTurns <= 0 && o.blindTurns <= 0);
+      if (oppActive && oppMinTtk <= 2.3) adj += 0.34;
+      else if (oppActive && oppMinTtk <= 3.6) adj += 0.18;
+      if (me.starWingStoredDmg > 0) adj += clamp(me.starWingStoredDmg / 25, 0, 0.35);
+    }
+
+    // 104 盾ガード (-80%) & 056 ヘリオン (-30%) survival value under pressure
+    if (me.emperorShieldGuardActive && oppMinTtk <= 2.6) adj += 0.32;
+    if (me.hellionDefActive && oppMinTtk <= 2.6) adj += 0.15;
+
+    // 058 聖潔 debuff immunity value when opponent has obstruction skills
+    if (me.purityImmuneTurns > 0) {
+      const oppHasDisrupt = opps.some((o) =>
+        (o.drawnSlots || []).some((sl) => !sl.exiled && sl.cdRemaining <= 1 && ["003", "019", "040", "062", "065", "091", "098", "099"].includes(sl.skillId))
+      );
+      if (oppHasDisrupt) adj += 0.18;
     }
 
     // 083 アイスメルティング / negative DEF danger
@@ -1224,19 +1251,24 @@ window.MYOCT_AI = (function () {
     const gamma = 0.96;
     let G = finalReward;
 
+    let nextV = finalReward;
     for (let t = trace.length - 1; t >= 0; t--) {
       const { phi20, phi48, skillId } = trace[t];
       if (phi20) {
         const v = Math.tanh(dot(weights.featureWeights, phi20));
         const delta = G - v;
+        const stepAdv = clamp(gamma * nextV - v, -1.0, 1.0);
         const gradScale = lrLin * delta * (1 - v * v);
         for (let i = 0; i < FEATURE_DIM; i++) {
           weights.featureWeights[i] = clamp(weights.featureWeights[i] + gradScale * phi20[i], -3.0, 3.0);
         }
         if (skillId && skillId !== "_wait" && skillId !== "_other") {
+          // Use 1-step TD advantage (plus mild outcome blend) so defensive skills played from behind aren't unfairly tanked
           const cur = weights.skillBias[skillId] || 0;
-          weights.skillBias[skillId] = clamp(cur + 0.018 * delta, -1.5, 1.5);
+          const skillSignal = 0.7 * stepAdv + 0.3 * delta;
+          weights.skillBias[skillId] = clamp(cur * 0.9995 + 0.015 * skillSignal, -1.5, 1.5);
         }
+        nextV = v;
       }
       if (phi48 && isValidMlp(weights.mlp)) {
         mlpBackprop(weights.mlp, phi48, G, lrMlp);
@@ -1486,7 +1518,7 @@ window.MYOCT_AI = (function () {
 
     const traces = [[], []];
     let steps = 0;
-    while (st.phase === "battle" && steps < 85) {
+    while (st.phase === "battle" && steps < 150) {
       const actorIdx = st.activePlayer;
       const san = ENG.getSanitizedState(st, actorIdx);
       const isMain = actorIdx === 0;
@@ -1517,8 +1549,17 @@ window.MYOCT_AI = (function () {
         const delta = st.winner === i ? 0.02 : -0.015;
         if (builtJobs[i]) w.jobBias[builtJobs[i]] = clamp((w.jobBias[builtJobs[i]] || 0) + delta, -1.2, 1.2);
         for (const sid of builtSkills[i]) {
-          w.skillBias[sid] = clamp((w.skillBias[sid] || 0) + delta * 0.4, -1.5, 1.5);
+          w.skillBias[sid] = clamp((w.skillBias[sid] || 0) + delta * 0.35, -1.5, 1.5);
         }
+      }
+    } else if (st.players.length >= 2) {
+      // Long control/stall game reached step cap: assign soft HP+shield advantage reward
+      const r0 = (st.players[0].hp + (st.players[0].shield || 0)) / Math.max(1, st.players[0].maxHp);
+      const r1 = (st.players[1].hp + (st.players[1].shield || 0)) / Math.max(1, st.players[1].maxHp);
+      const softR = clamp((r0 - r1) * 0.8, -0.5, 0.5);
+      if (Math.abs(softR) > 0.08) {
+        updateWeightsFromTrace(w, traces[0], softR, 0.006, 0.002);
+        if (oppType === "self") updateWeightsFromTrace(w, traces[1], -softR, 0.006, 0.002);
       }
     }
     w.trainedEpisodes += 1;
@@ -1631,7 +1672,7 @@ window.MYOCT_AI = (function () {
 
           const traces = [[], []];
           let steps = 0;
-          while (st.phase === "battle" && steps < 85) {
+          while (st.phase === "battle" && steps < 150) {
             const actorIdx = st.activePlayer;
             const san = ENG.getSanitizedState(st, actorIdx);
             const isMain = actorIdx === 0;
@@ -1657,6 +1698,16 @@ window.MYOCT_AI = (function () {
             updateDeepMlpFromTrace(activeSupreme.deepMlp, traces[0], st.winner === 0 ? 1.0 : -1.0, lr);
             if (oppKind === "self") {
               updateDeepMlpFromTrace(activeSupreme.deepMlp, traces[1], st.winner === 1 ? 1.0 : -1.0, lr);
+            }
+          } else if (st.players.length >= 2) {
+            const r0 = (st.players[0].hp + (st.players[0].shield || 0)) / Math.max(1, st.players[0].maxHp);
+            const r1 = (st.players[1].hp + (st.players[1].shield || 0)) / Math.max(1, st.players[1].maxHp);
+            const softR = clamp((r0 - r1) * 0.8, -0.5, 0.5);
+            if (Math.abs(softR) > 0.08) {
+              updateDeepMlpFromTrace(activeSupreme.deepMlp, traces[0], softR, lr * 0.6);
+              if (oppKind === "self") {
+                updateDeepMlpFromTrace(activeSupreme.deepMlp, traces[1], -softR, lr * 0.6);
+              }
             }
           }
           onlineStats.onlineGames += 1;
