@@ -208,7 +208,7 @@
         <h2 id="net-title">🟣 最上級ニューラルネットワーク構造マップ</h2>
         <p id="net-desc" class="desc">各ノードの大きさ・光り方は学習済みの重み強度（L2ノルム）、線の色は正の結合（緑/水色）・負の結合（赤）を表します。左側の入力ノードにマウスを合わせると特徴量の詳細が見られます。</p>
         <div class="canvas-wrap">
-          <canvas id="net-canvas" height="440"></canvas>
+          <canvas id="net-canvas" data-height="440" style="height:440px;"></canvas>
           <div id="net-tip" class="canvas-tip hidden"></div>
         </div>
         <div class="legend">
@@ -236,7 +236,7 @@
           <h2>📉 重み分布ヒストグラム（過学習・飽和診断）</h2>
           <p class="desc">全レイヤーの重みの分布です。綺麗な釣鐘型で ±3.0 端に貼り付いていなければ健全に学習できています。</p>
           <div class="canvas-wrap" style="margin-bottom:12px;">
-            <canvas id="hist-canvas" height="230"></canvas>
+            <canvas id="hist-canvas" data-height="230" style="height:230px;"></canvas>
           </div>
           <div id="layer-stats" class="bar-list" style="max-height:240px;"></div>
         </div>
@@ -305,7 +305,7 @@
             </div>
           </div>
           <div class="canvas-wrap">
-            <canvas id="sim-canvas" height="360"></canvas>
+            <canvas id="sim-canvas" data-height="380" style="height:380px;"></canvas>
           </div>
           <div class="legend">
             <span><span class="dot" style="background:#22c55e"></span>強く発火中のニューロン（正の活性）</span>
@@ -472,11 +472,12 @@
       const canvas = $(canvasId);
       const dpr = window.devicePixelRatio || 1;
       const W = canvas.clientWidth || 900;
-      const H = Number(canvas.getAttribute("height")) || 440;
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
+      const H = Number(canvas.dataset.height) || 440;
+      canvas.style.height = `${H}px`;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
       const ctx = canvas.getContext("2d");
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
       if (!model) {
@@ -613,11 +614,12 @@
       const canvas = $("hist-canvas");
       const dpr = window.devicePixelRatio || 1;
       const W = canvas.clientWidth || 480;
-      const H = 230;
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
+      const H = Number(canvas.dataset.height) || 230;
+      canvas.style.height = `${H}px`;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
       const ctx = canvas.getContext("2d");
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
       if (!model) return;
 
