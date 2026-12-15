@@ -800,7 +800,7 @@ window.MYOCT_AI = (function () {
         dpt = Math.max(dpt, Math.max(1, aStats.atk + 7 - effDef) * clamp(accRatio + 0.4, 0.4, 1.0));
       } else if (sl.skillId === "073" && atkP.mana >= 3) {
         const casts = atkP.mana >= 6 ? 3 : 2;
-        dpt = Math.max(dpt, casts * Math.max(1, aStats.atk - effDef) * accRatio);
+        dpt = Math.max(dpt, casts * Math.max(1, Math.ceil(aStats.atk * 0.6) - effDef) * accRatio);
       } else if (sl.skillId === "081" && atkP.icicleAtkBonus > 0) {
         dpt = Math.max(dpt, Math.max(1, atkP.icicleAtkBonus - effDef) * clamp((atkP.icicleAcc || 0) / 100, 0.1, 0.8));
       } else if (sl.skillId === "init_sacred_mace" && atkP.mana >= 2) {
@@ -1341,9 +1341,10 @@ window.MYOCT_AI = (function () {
     { name: "終幕神淵コントロール", jobs: ["priest", "warrior", "sage"], cards: ["099", "015", "092"] },
     { name: "双剣龍殺し速攻", jobs: ["sword_saint", "fighter", "ninja", "assassin"], cards: ["077", "096", "022"] },
     { name: "幽閉デバフ地獄", jobs: ["imprisoner", "priest", "sage"], cards: ["091", "040", "099", "019"] },
+    { name: "人狩り出血連撃", jobs: ["manhunter", "assassin", "ninja"], cards: ["010", "077", "100", "035"] },
     { name: "不死鳥リザレクション", jobs: ["phoenix", "vampire", "priest"], cards: ["071", "017", "102", "095"] },
     { name: "獣人超火力ラッシュ", jobs: ["beastman", "warrior", "sword_saint"], cards: ["001", "079", "104", "020"] },
-    { name: "近衛盾ガード制御", jobs: ["knight", "warrior", "imprisoner"], cards: ["104", "012", "024", "101"] }
+    { name: "近衛盾ガード制御", jobs: ["knight", "warrior", "imprisoner", "manhunter"], cards: ["104", "012", "024", "101"] }
   ];
 
   function softmaxPick(items, scoreFn, temp = 0.45) {

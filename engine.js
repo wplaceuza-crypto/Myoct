@@ -145,11 +145,16 @@ window.MYOCT_ENGINE = (function () {
       manaBlockTurns: 0, // 099 マナ獲得不能
       shineWaveTurns: 0, // 100 シャインウェーブ
       strangeDrinkDeathTurns: 0, // 102 奇妙な飲料 (2ロル後死亡)
+      strangeDrinkBuffTurns: 0, // 102 奇妙な飲料 (2ターン全ステ2倍)
+      strangeDrinkMaxHpBonus: 0, // 102 奇妙な飲料 最大HP増加分
       backfireFieldTurns: 0, // 103 背炎の陣 (確定+20% & スキル使用時ATK自傷/最大HP減)
       resurrectionStacks: 0, // 不死鳥「リザレクション」
       revivedWindowTurns: 0, // 不死鳥「復活の舞」発動可能ウィンドウ
       revivalDanceActive: false, // 不死鳥「復活の舞」このロル中
       fujiDeathBonusActive: false, // 不死鳥「富士」次相手ロル中死亡で+2
+      imprisonerDefDebuffTurns: 0, // 幽閉術師 通常攻撃 防御-1
+      bleedGauge: 0, // 人狩り［出血］ゲージ(100で現在HP30%喪失)
+      fatalStanceActive: false, // 人狩り［致命の構え］(SPD+30/DEF+1・被弾反撃)
       activeLockonStacks: 0,
       pendingLockonStacks: 0,
       activeArcherCharge: false,
@@ -671,8 +676,8 @@ window.MYOCT_ENGINE = (function () {
     const ignoreDebuffs = p.frankensteinActiveTurns > 0;
 
     let atk = (p.godsWarriorActive ? 10 : p.dragonSlayerActive ? 8 : p.emperorGuardActive ? 6 : p.atk) + p.thisRollAtkBuff + (p.lordOfSilenceTurns > 0 ? 1 : 0);
-    let def = p.def + (p.hellionDefActive ? 2 : 0) + (p.godsWarriorActive ? 1 : 0) + (p.revivalDanceActive ? 3 : 0);
-    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0) + (p.emperorGuardActive ? 15 : 0) + (p.revivalDanceActive ? 50 : 0);
+    let def = p.def + (p.hellionDefActive ? 2 : 0) + (p.godsWarriorActive ? 1 : 0) + (p.revivalDanceActive ? 3 : 0) + (p.fatalStanceActive ? 1 : 0);
+    let spd = p.spd + p.thisRollSpdBuff + (p.lordOfSilenceTurns > 0 ? 10 : 0) + (p.emperorGuardActive ? 15 : 0) + (p.revivalDanceActive ? 50 : 0) + (p.fatalStanceActive ? 30 : 0);
     let acc = p.acc + p.thisRollAccBuff + (p.activeLockonStacks * 50) + (p.lordOfSilenceTurns > 0 ? 15 : 0);
 
     // 084 独裁政治 (passive while held in drawnSlots)
@@ -696,6 +701,7 @@ window.MYOCT_ENGINE = (function () {
 
     if (!ignoreDebuffs) {
       if (p.warriorDefDebuffTurns > 0) def -= 6;
+      if (p.imprisonerDefDebuffTurns > 0) def -= 1;
       for (const d of p.parrotDebuffs) {
         if (d.stat === "atk") atk -= d.amount;
         if (d.stat === "def") def -= d.amount;
@@ -728,6 +734,12 @@ window.MYOCT_ENGINE = (function () {
     }
     if (p.revivalDanceActive) {
       atk = ceil(atk * 1.8);
+    }
+    if (p.strangeDrinkBuffTurns > 0) {
+      atk *= 2;
+      if (def > 0) def *= 2;
+      spd *= 2;
+      acc *= 2;
     }
     if (p.blazingFlameBuffTurns > 0) {
       spd = ceil(spd * 1.3);
@@ -953,9 +965,12 @@ window.MYOCT_ENGINE = (function () {
       dmg = Math.max(0, dmg);
     }
 
-    // 056 ヘリオンの拒食 (-30% final damage) & 104 盾ガード (-80% final damage) & 月には叢雲 (-30% final damage)
+    // 056 ヘリオンの拒食 (-30% final damage) & 104 盾ガード (-80% final damage) & 月には叢雲 (-30% final damage) & 華には風と (+30% taken)
     if (attacker && attacker.cloudsToMoonTurns > 0 && dmg > 0) {
       dmg = ceil(dmg * 0.7);
+    }
+    if (defender.windToFlowerTurns > 0 && dmg > 0) {
+      dmg = ceil(dmg * 1.3);
     }
     if (!pierceAll && defender.hellionDefActive && dmg > 0) {
       dmg = ceil(dmg * 0.7);
@@ -1028,7 +1043,81 @@ window.MYOCT_ENGINE = (function () {
     }
 
     checkDeathAndRevives(state, defender.index, isSelfSkill, notes);
+
+    // 人狩り passive: +20 ［出血］ on every damage dealt
+    if (!isSelfSkill && dmg > 0 && attacker && attacker.jobId === "manhunter" && defender.hp > 0 && attacker.index !== defender.index) {
+      addBleed(state, defender, 20, notes);
+    }
+
+    // 人狩り［致命の構え］counter-attack on taking damage
+    if (!isSelfSkill && !opts.isCounter && dmg > 0 && defender.fatalStanceActive && defender.hp > 0 && attacker && attacker.hp > 0 && attacker.index !== defender.index) {
+      defender.fatalStanceActive = false;
+      notes.push(`⚔️ ${defender.name}の［致命の構え］発動！［構え］を消費して${attacker.name}へ通常攻撃で反撃！`);
+      const cJob = DATA.getJob(defender.jobId);
+      const cStats = getEffectiveStats(defender);
+      const hasOverride = defender.scytheActive || defender.godsWarriorActive || defender.dragonSlayerActive || defender.emperorGuardActive || defender.phantomTwinActive;
+      const cHits = (defender.scytheActive || defender.godsWarriorActive || defender.dragonSlayerActive || defender.emperorGuardActive) ? 1 : defender.phantomTwinActive ? 2 : (cJob ? cJob.normalHits || 1 : 1);
+      const cMelee = hasOverride ? true : !(cJob && cJob.isRanged);
+      let cTotalHp = 0;
+      let cTotalAfter = 0;
+      for (let h = 0; h < cHits && attacker.hp > 0; h++) {
+        const hitOk = resolveAttackHit(state, defender, attacker, { isMelee: cMelee }, notes);
+        if (hitOk) {
+          const hitAtk = (!hasOverride && defender.jobId === "manhunter" && h === 1) ? Math.max(1, cStats.atk - 2) : cStats.atk;
+          const cres = applyDamage(state, attacker, hitAtk, {
+            ignoreDef: cJob ? cJob.ignoreDef || 0 : 0,
+            isSkillDamage: false,
+            attacker: defender,
+            isCounter: true
+          }, notes);
+          cTotalHp += cres.hpDamage;
+          cTotalAfter += cres.totalAfterDef;
+        }
+      }
+      if (cTotalAfter > 0) {
+        applyOnHitJobPassives(defender, attacker, cTotalHp, cTotalAfter, true, false, notes);
+      }
+    }
+
     return { totalAfterDef: dmg, hpDamage, shieldAbsorbed };
+  }
+
+  function addBleed(state, defender, amount, notes) {
+    if (!defender || defender.hp <= 0 || amount <= 0) return;
+    if (!canReceiveDebuff(defender)) return;
+    defender.bleedGauge = (defender.bleedGauge || 0) + amount;
+    notes.push(`🩸 ${defender.name}に［出血］+${amount}（計${defender.bleedGauge}/100）`);
+    while (defender.bleedGauge >= 100 && defender.hp > 0) {
+      defender.bleedGauge -= 100;
+      const loss = ceil(defender.hp * 0.3);
+      defender.hp = Math.max(0, defender.hp - loss);
+      notes.push(`🩸💥 ［出血］100到達！${defender.name}は現在体力30%（${loss}）を失った！（体力:${defender.hp}）`);
+      checkDeathAndRevives(state, defender.index, false, notes);
+    }
+  }
+
+  function clearRandomStatBoost(opp, notes) {
+    if (!opp) return false;
+    const oJob = DATA.getJob(opp.jobId);
+    const pool = [];
+    if (oJob) {
+      if (opp.atk > oJob.atk) pool.push({ label: `攻撃力上昇(${opp.atk}→${oJob.atk})`, run: () => { opp.atk = oJob.atk; } });
+      if (opp.def > oJob.def) pool.push({ label: `防御力上昇(${opp.def}→${oJob.def})`, run: () => { opp.def = oJob.def; } });
+      if (opp.spd > oJob.spd) pool.push({ label: `速度上昇(${opp.spd}→${oJob.spd})`, run: () => { opp.spd = oJob.spd; } });
+      if (opp.acc > oJob.acc) pool.push({ label: `確定率上昇(${opp.acc}%→${oJob.acc}%)`, run: () => { opp.acc = oJob.acc; } });
+      if (opp.maxHp > oJob.hp) pool.push({ label: `最大体力上昇(${opp.maxHp}→${oJob.hp})`, run: () => { opp.maxHp = oJob.hp; if (opp.hp > opp.maxHp) opp.hp = opp.maxHp; } });
+    }
+    if (opp.strangeDrinkBuffTurns > 0) pool.push({ label: "奇妙な飲料ステータス2倍", run: () => { opp.strangeDrinkBuffTurns = 0; if (opp.strangeDrinkMaxHpBonus > 0) { opp.maxHp = Math.max(1, opp.maxHp - opp.strangeDrinkMaxHpBonus); if (opp.hp > opp.maxHp) opp.hp = opp.maxHp; opp.strangeDrinkMaxHpBonus = 0; } } });
+    if (opp.inciteTurns > 0) pool.push({ label: "扇動", run: () => { opp.inciteTurns = 0; } });
+    if (opp.goldRushTurns > 0) pool.push({ label: "ゴールドラッシュ", run: () => { opp.goldRushTurns = 0; } });
+    if (opp.blazingFlameBuffTurns > 0) pool.push({ label: "煌天バフ", run: () => { opp.blazingFlameBuffTurns = 0; } });
+    if (opp.activeMoonlight) pool.push({ label: "月光", run: () => { opp.activeMoonlight = false; } });
+    if (opp.revivalDanceActive) pool.push({ label: "復活の舞", run: () => { opp.revivalDanceActive = false; } });
+    if (pool.length === 0) return false;
+    const pick = pool[randInt(0, pool.length - 1)];
+    pick.run();
+    notes.push(`💨 ${opp.name}の［${pick.label}］を解除！`);
+    return true;
   }
 
   function resolveAttackHit(state, attacker, defender, opts, notes) {
@@ -1101,6 +1190,12 @@ window.MYOCT_ENGINE = (function () {
         if (sl.cdRemaining > 0) sl.cdRemaining += 1;
       }
       notes.push(`🛡️ ［加虐心］発動！${defender.name}のCT中スキルが+1ロール延長！`);
+    }
+
+    if (attacker.jobId === "imprisoner" && isNormalAttack && totalAfterDef > 0 && canReceiveDebuff(defender)) {
+      const dur = 1 + 1; // 1T + 幽閉 passive +1T
+      defender.imprisonerDefDebuffTurns += dur;
+      notes.push(`🖌️ ［幽閉術師］通常攻撃により${defender.name}に${dur}ターン防御力-1を付与！`);
     }
 
     if (attacker.jobId === "warrior" && totalAfterDef > 0 && canReceiveDebuff(defender)) {
@@ -1500,7 +1595,7 @@ window.MYOCT_ENGINE = (function () {
         if (canReceiveDebuff(opp)) {
           const dur = 1 + oh + db;
           opp.windToFlowerTurns += dur;
-          notes.push(`🌸 ［華には風と］${opp.name}に${dur}ターン速度-30%を付与！`);
+          notes.push(`🌸 ［華には風と］${opp.name}に${dur}ターン速度-30%＆最終被ダメージ+30%を付与！`);
         } else {
           notes.push(`✨ ${opp.name}はデバフを無効化した！`);
         }
@@ -1512,6 +1607,7 @@ window.MYOCT_ENGINE = (function () {
           const dur = 2 + oh + db;
           opp.cloudsToMoonTurns += dur;
           notes.push(`☁️ ［月には叢雲］${opp.name}に${dur}ターン最終与ダメージ-30%を付与！`);
+          clearRandomStatBoost(opp, notes);
         } else {
           notes.push(`✨ ${opp.name}はデバフを無効化した！`);
         }
@@ -1536,6 +1632,27 @@ window.MYOCT_ENGINE = (function () {
         if (actor.hp > 0) {
           actor.fujiDeathBonusActive = true;
           notes.push(`🗻 次の相手ロル中に死亡すると追加で「リザレクション」+2！`);
+        }
+        break;
+      }
+
+      case "init_fatal_stance": {
+        if (canReceiveBuff(actor)) {
+          actor.fatalStanceActive = true;
+          notes.push(`⚔️ ［致命の構え］発動！（速度+30・防御+1 / 被弾時に構えを失い通常攻撃で反撃）`);
+        }
+        break;
+      }
+      case "init_fatal_sword": {
+        if (actor.fatalStanceActive) {
+          actor.fatalStanceActive = false;
+          notes.push(`⚡ ［構え］を消費して［致命の剣］が［即効］化！`);
+        }
+        for (let h = 0; h < 3 && opp.hp > 0; h++) {
+          const res = dealSkillAttack(4 + oh, 1, { isMelee: true });
+          if (res.hitAny && opp.hp > 0) {
+            addBleed(state, opp, 15, notes);
+          }
         }
         break;
       }
@@ -1981,6 +2098,8 @@ window.MYOCT_ENGINE = (function () {
         actor.blindTurns = 0;
         actor.windToFlowerTurns = 0;
         actor.cloudsToMoonTurns = 0;
+        actor.imprisonerDefDebuffTurns = 0;
+        actor.bleedGauge = 0;
         actor.purityImmuneTurns += 1;
         actor.purityTakenPenalty += 1;
         notes.push(`🕊️ 聖潔！デバフ全解除＆次ターン開始時までマイナス効果無効（被ダメ+${actor.purityTakenPenalty}）`);
@@ -2122,7 +2241,7 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "073": {
-        dealSkillAttack(aStats.atk, 1, { isMelee: false });
+        dealSkillAttack(ceil(aStats.atk * 0.6), 1, { isMelee: false });
         actor.crimsonUsesThisRoll += 1;
         break;
       }
@@ -2469,18 +2588,19 @@ window.MYOCT_ENGINE = (function () {
         break;
       }
       case "102": {
+        const dur = 2 + oh;
         if (canReceiveBuff(actor)) {
-          actor.maxHp = Math.max(1, actor.maxHp * 2);
-          actor.hp = Math.max(1, actor.hp * 2);
-          actor.atk *= 2;
-          if (actor.def > 0) actor.def *= 2;
-          actor.spd *= 2;
-          actor.acc *= 2;
-          notes.push(`🧪 ［奇妙な飲料］全ステータス2倍！（HP:${actor.hp}/${actor.maxHp} ATK:${actor.atk} DEF:${actor.def} SPD:${actor.spd} ACC:${actor.acc}%）`);
+          const hpBonus = Math.max(1, actor.maxHp);
+          actor.strangeDrinkMaxHpBonus += hpBonus;
+          actor.maxHp += hpBonus;
+          actor.hp += hpBonus;
+          actor.strangeDrinkBuffTurns = dur;
+          const eff = getEffectiveStats(actor);
+          notes.push(`🧪 ［奇妙な飲料］${dur}ターンの間、全ステータス2倍！（HP:${actor.hp}/${actor.maxHp} ATK:${eff.atk} DEF:${eff.def} SPD:${eff.spd} ACC:${eff.acc}%）`);
         } else {
           notes.push(`🚫 強化不可状態のためステータスは変化しなかった！`);
         }
-        actor.strangeDrinkDeathTurns = 2 + oh;
+        actor.strangeDrinkDeathTurns = dur;
         notes.push(`☠️ ペナルティ：${actor.strangeDrinkDeathTurns}ロール後に死亡する…！`);
         break;
       }
@@ -2606,7 +2726,9 @@ window.MYOCT_ENGINE = (function () {
             const hitOk = resolveAttackHit(state, actor, opp, { isMelee }, notes);
             if (hitOk) {
               const extra = archerBonus + ninjaBonus + wingBonus + (h === 0 ? spikeBonus : 0);
-              const res = applyDamage(state, opp, aStats.atk + extra, {
+              const hasWepOverride = actor.scytheActive || actor.godsWarriorActive || actor.dragonSlayerActive || actor.emperorGuardActive || actor.phantomTwinActive;
+              const baseHitAtk = (!hasWepOverride && actor.jobId === "manhunter" && h === 1) ? Math.max(1, aStats.atk - 2) : aStats.atk;
+              const res = applyDamage(state, opp, baseHitAtk + extra, {
                 ignoreDef: job.ignoreDef || 0,
                 isSkillDamage: false,
                 attacker: actor
@@ -2745,7 +2867,8 @@ window.MYOCT_ENGINE = (function () {
         }
 
         const isWindCombo = skillDef.id === "init_wind_to_flower" && actor.usedCloudsToMoonLastRoll;
-        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence || isWindCombo;
+        const isFatalSwordQuick = skillDef.id === "init_fatal_sword" && actor.fatalStanceActive;
+        const isInstant = skillDef.tags.includes("即効") || (skillDef.id === "077" && !actor.phantomTwinActive) || isLordOfSilence || isWindCombo || isFatalSwordQuick;
         if (isInstant) {
           if (actor.jobId === "sword_saint") {
             actor.atk += 1;
@@ -2958,6 +3081,8 @@ window.MYOCT_ENGINE = (function () {
         actor.blindTurns = 0;
         actor.windToFlowerTurns = 0;
         actor.cloudsToMoonTurns = 0;
+        actor.imprisonerDefDebuffTurns = 0;
+        actor.bleedGauge = 0;
         actor.kickAccDebuffTurns = 0;
         actor.chargedTurns = 0;
         actor.interstellarTurns = 0;
@@ -3086,13 +3211,23 @@ window.MYOCT_ENGINE = (function () {
     if (actor.blindTurns > 0) actor.blindTurns -= 1;
     if (actor.windToFlowerTurns > 0) actor.windToFlowerTurns -= 1;
     if (actor.cloudsToMoonTurns > 0) actor.cloudsToMoonTurns -= 1;
+    if (actor.imprisonerDefDebuffTurns > 0) actor.imprisonerDefDebuffTurns -= 1;
     if (actor.revivedWindowTurns > 0) actor.revivedWindowTurns -= 1;
     actor.revivalDanceActive = false;
+    if (actor.strangeDrinkBuffTurns > 0) {
+      actor.strangeDrinkBuffTurns -= 1;
+      if (actor.strangeDrinkBuffTurns === 0 && actor.strangeDrinkMaxHpBonus > 0) {
+        actor.maxHp = Math.max(1, actor.maxHp - actor.strangeDrinkMaxHpBonus);
+        if (actor.hp > actor.maxHp) actor.hp = actor.maxHp;
+        actor.strangeDrinkMaxHpBonus = 0;
+        endNotes.push(`🧪 ［奇妙な飲料］ステータス2倍効果が終了した。`);
+      }
+    }
 
-    // 不死鳥 passive: every 3 rolls, gain 1 リザレクション
-    if (actor.jobId === "phoenix" && actor.hp > 0 && actor.turn > 0 && actor.turn % 3 === 0) {
+    // 不死鳥 passive: every 5 rolls, gain 1 リザレクション
+    if (actor.jobId === "phoenix" && actor.hp > 0 && actor.turn > 0 && actor.turn % 5 === 0) {
       actor.resurrectionStacks += 1;
-      endNotes.push(`🔥 ［不死鳥］3ロル経過により「リザレクション」+1（計${actor.resurrectionStacks}）！`);
+      endNotes.push(`🔥 ［不死鳥］5ロル経過により「リザレクション」+1（計${actor.resurrectionStacks}）！`);
     }
     if (actor.kickAccDebuffTurns > 0) actor.kickAccDebuffTurns -= 1;
     if (actor.chargedTurns > 0) actor.chargedTurns -= 1;
@@ -3250,7 +3385,7 @@ window.MYOCT_ENGINE = (function () {
         text: `🕳️ ［092 虚無］ペナルティ：マナ-1（戦闘開始${actor.turn}/3ターン目）`
       });
     }
-    actor.goldenTrainAcc = Math.min(100, actor.goldenTrainAcc + 10);
+    actor.goldenTrainAcc = Math.min(100, actor.goldenTrainAcc + 8);
 
     // Transition flags
     actor.attackedLastRoll = actor.attackedThisRoll;

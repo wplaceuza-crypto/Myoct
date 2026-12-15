@@ -928,11 +928,15 @@
     if (p.emperorGuardActive) tags.push(`🛡️ 近衛装備(ATK6/SPD+15)`);
     if (p.emperorShieldGuardActive) tags.push(`🛡️ 盾ガード(-80%)`);
     if (p.activeMoonlight) tags.push(`🌙 月光(ATK×1.3)`);
-    if (p.windToFlowerTurns > 0) tags.push(`🌸 華には風と(速度-30%・残${p.windToFlowerTurns})`);
+    if (p.windToFlowerTurns > 0) tags.push(`🌸 華には風と(速度-30%/被ダメ+30%・残${p.windToFlowerTurns})`);
     if (p.cloudsToMoonTurns > 0) tags.push(`☁️ 月には叢雲(与ダメ-30%・残${p.cloudsToMoonTurns})`);
+    if (p.imprisonerDefDebuffTurns > 0) tags.push(`🖌️ 防御-1(残${p.imprisonerDefDebuffTurns})`);
+    if (p.strangeDrinkBuffTurns > 0) tags.push(`🧪 全ステ2倍(残${p.strangeDrinkBuffTurns})`);
     if (p.resurrectionStacks > 0) tags.push(`🔥 リザレクション×${p.resurrectionStacks}`);
     if (p.revivalDanceActive) tags.push(`💃 復活の舞(ATK×1.8/DEF+3/SPD+50)`);
     if (p.fujiDeathBonusActive) tags.push(`🗻 富士(次相手T死亡で+2)`);
+    if (p.bleedGauge > 0) tags.push(`🩸 出血(${p.bleedGauge}/100)`);
+    if (p.fatalStanceActive) tags.push(`⚔️ 致命の構え(SPD+30/DEF+1・反撃)`);
     if (p.healBlockTurns > 0) tags.push(`💀 回復無効(残${p.healBlockTurns})`);
     if (p.purityImmuneTurns > 0) tags.push(`🕊️ 聖潔(残${p.purityImmuneTurns})`);
     if (p.freeWillTurns > 0) tags.push(`🛡️ 自由意志(残${p.freeWillTurns})`);

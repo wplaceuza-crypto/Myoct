@@ -261,7 +261,7 @@ window.MYOCT_DATA = (function () {
       icon: "🖌️",
       hp: 40,
       atk: 3,
-      def: 0,
+      def: 1,
       spd: 115,
       acc: 32,
       mana: 5,
@@ -269,7 +269,7 @@ window.MYOCT_DATA = (function () {
       isRanged: false,
       ignoreDef: 0,
       passiveName: "幽閉",
-      passiveDesc: "自分が付与する全てのデバフや妨害の効果時間+1ターン。",
+      passiveDesc: "自分が付与する全てのデバフや妨害の効果時間+1ターン。通常攻撃で防御力-1を1ターン（パッシブ込み2ターン）付与。",
       initialSkills: ["init_wind_to_flower", "init_clouds_to_moon"]
     },
     {
@@ -287,8 +287,26 @@ window.MYOCT_DATA = (function () {
       isRanged: false,
       ignoreDef: 0,
       passiveName: "リザレクション",
-      passiveDesc: "戦闘開始時に「リザレクション」を2付与。3ロルに1回「リザレクション」を+1。死亡時に1消費して最大体力を半分失い、体力全回復で復活する。",
+      passiveDesc: "戦闘開始時に「リザレクション」を2付与。5ロルに1回「リザレクション」を+1。死亡時に1消費して最大体力を半分失い、体力全回復で復活する。",
       initialSkills: ["init_revival_dance", "init_fuji"]
+    },
+    {
+      id: "manhunter",
+      name: "人狩り",
+      weapon: "大剣と短剣",
+      icon: "🩸",
+      hp: 35,
+      atk: 6,
+      def: 1,
+      spd: 120,
+      acc: 35,
+      mana: 0,
+      normalHits: 2,
+      isRanged: false,
+      ignoreDef: 0,
+      passiveName: "人狩り",
+      passiveDesc: "通常攻撃は1段目6・2段目4の2連撃。ダメージを与えるたび相手に［出血］を20付与し、100到達で現在体力の30%（切り上げ）を失わせる。",
+      initialSkills: ["init_fatal_stance", "init_fatal_sword"]
     },
     {
       id: "verify_dummy",
@@ -515,11 +533,11 @@ window.MYOCT_DATA = (function () {
       name: "華には風と",
       category: "obstruction",
       categoryLabel: "妨害",
-      cost: 3,
+      cost: 2,
       cd: 3,
       tags: [],
       isMelee: true,
-      desc: "前のターンで「月には叢雲」を使用したなら［即効］を得る。筆で相手を一閃し、1ターン速度-30%を与える。"
+      desc: "前のターンで「月には叢雲」を使用したなら［即効］を得る。筆で相手を一閃し、1ターン速度-30%・最終被ダメージ+30%を与える。"
     },
     {
       id: "init_clouds_to_moon",
@@ -527,11 +545,11 @@ window.MYOCT_DATA = (function () {
       name: "月には叢雲",
       category: "obstruction",
       categoryLabel: "妨害",
-      cost: 2,
+      cost: 1,
       cd: 2,
       tags: [],
       isMelee: true,
-      desc: "筆で相手を一薙ぎし、2ターン相手の最終与ダメージ-30%。"
+      desc: "筆で相手を一薙ぎし、2ターン相手の最終与ダメージ-30%＆相手のランダムな上昇ステータスを1つ解除する。"
     },
     {
       id: "init_revival_dance",
@@ -554,6 +572,29 @@ window.MYOCT_DATA = (function () {
       cd: 2,
       tags: [],
       desc: "2回、現在の「リザレクション」分の最大体力を失い「リザレクション」を1得る。次の相手のロルの間に死亡した場合、追加で「リザレクション」を2得る。"
+    },
+    {
+      id: "init_fatal_stance",
+      no: "初期",
+      name: "致命の構え",
+      category: "buff",
+      categoryLabel: "強化スキル",
+      cost: 0,
+      cd: 3,
+      tags: [],
+      desc: "［構え］となり、ダメージを受けた時［構え］を失い攻撃者に通常攻撃を1回行う。［構え］中、速度+30・防御+1。"
+    },
+    {
+      id: "init_fatal_sword",
+      no: "初期",
+      name: "致命の剣",
+      category: "attack",
+      categoryLabel: "攻撃スキル",
+      cost: 0,
+      cd: 3,
+      tags: [],
+      isMelee: true,
+      desc: "4のダメージを3回与えて、それぞれ［出血］を15蓄積させる。［構え］があるなら、それを失い［即効］を得る。"
     }
   ];
 
@@ -846,8 +887,8 @@ window.MYOCT_DATA = (function () {
     },
     {
       id: "055", no: "055", name: "ブラッドハーレーの黄金列車", category: "attack", categoryLabel: "高威力ATK",
-      cost: 6, cd: 4, tags: [], isMelee: false,
-      desc: "攻撃力の300%の物理ダメージ。速度の影響を受けない固有確定率(初期0%、自身の毎ロール+10%)で命中判定を行う。"
+      cost: 6, cd: 5, tags: [], isMelee: false,
+      desc: "攻撃力の300%の物理ダメージ。速度の影響を受けない固有確定率(初期0%、自身の毎ロール+8%)で命中判定を行う。"
     },
     {
       id: "056", no: "056", name: "ヘイヴンの貪食/ヘリオンの拒食", category: "defense", categoryLabel: "変幻・防衛",
@@ -941,7 +982,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "073", no: "073", name: "レインオブクリムゾン", category: "attack", categoryLabel: "高頻度ATK",
       cost: "crimson", costLabel: "1(+1/回)", cd: 6, tags: ["即効"],
-      desc: "攻撃力100%のダメージ。使用後、次回の使用マナ以上あれば即CTリセット(同ターン内は使用ごとに必要マナ+1、ターン終了でリセット)。［即効］"
+      desc: "攻撃力60%（切り上げ）のダメージ。使用後、次回の使用マナ以上あれば即CTリセット(同ターン内は使用ごとに必要マナ+1、ターン終了でリセット)。［即効］"
     },
     {
       id: "074", no: "074", name: "ブラッドレター", category: "attack", categoryLabel: "高威力ATK",
@@ -1091,7 +1132,7 @@ window.MYOCT_DATA = (function () {
     {
       id: "102", no: "102", name: "奇妙な飲料", category: "buff", categoryLabel: "強化スキル",
       cost: 0, cd: 0, tags: ["即効", "除去"],
-      desc: "自分のすべてのステータス（体力・最大体力・攻撃・防御・速度・確定率）を2倍にする。ペナルティ：自分は2ロール後に死亡する。［即効］［除去］"
+      desc: "2ターンの間、自分のすべてのステータス（体力・最大体力・攻撃・防御・速度・確定率）を2倍にする。ペナルティ：自分は2ロール後に死亡する。［即効］［除去］"
     },
     {
       id: "103", no: "103", name: "背炎の陣", category: "obstruction", categoryLabel: "強化・妨害",
