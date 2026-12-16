@@ -163,7 +163,7 @@
     <header>
       <div class="title-block">
         <h1>🧠 Myoct! AI 脳内ビジュアライザー</h1>
-        <p>上級NN（5,249パラ）と最上級NN（23,361パラ）のニューラルネットワーク構造・特徴量重要度・役職/スキル評価・リアルタイム推論を可視化</p>
+        <p>上級NN（64入力・8,481パラ）と最上級NN（64入力・34,833パラ）のニューラルネットワーク構造・シナジー/デメリット/将来利益の特徴量重要度・リアルタイム推論を可視化</p>
       </div>
       <div class="hdr-actions">
         <button id="btn-load-file" class="btn btn-primary">📂 重みJSONを読み込む</button>
@@ -180,12 +180,12 @@
       <div class="stat-card supreme">
         <div class="stat-label">🟣 最上級モデル (ai_weights_supreme.json)</div>
         <div id="sum-supreme-ep" class="stat-val">読込中...</div>
-        <div id="sum-supreme-meta" class="stat-sub">構造: 48 → 128 → 96 → 48 → 1 (LeakyReLU / 23,361パラ)</div>
+        <div id="sum-supreme-meta" class="stat-sub">構造: 64 → 160 → 112 → 56 → 1 (LeakyReLU / 34,833パラ)</div>
       </div>
       <div class="stat-card upper">
         <div class="stat-label">🔴 上級モデル (ai_weights.json)</div>
         <div id="sum-upper-ep" class="stat-val">読込中...</div>
-        <div id="sum-upper-meta" class="stat-sub">構造: 48 → 64 → 32 → 1 (ReLU / 5,249パラ)</div>
+        <div id="sum-upper-meta" class="stat-sub">構造: 64 → 80 → 40 → 1 (LeakyReLU / 8,481パラ)</div>
       </div>
       <div class="stat-card info">
         <div class="stat-label">📊 解析ステータス</div>
@@ -220,14 +220,17 @@
 
       <div class="two-col">
         <div class="panel">
-          <h2>📈 48入力特徴量の重要度ランキング（w1 L2ノルム）</h2>
+          <h2>📈 入力特徴量の重要度ランキング（w1 L2ノルム）</h2>
           <p class="desc">学習によって第1層（w1）の重みがどれだけ強く成長したか（＝勝敗予測に効いている度合い）を表示します。</p>
           <div class="cat-pills" id="feat-cat-pills">
-            <button class="pill active" data-cat="all">すべて (48)</button>
+            <button class="pill active" data-cat="all">すべて</button>
             <button class="pill" data-cat="basic">基本ステ差</button>
             <button class="pill" data-cat="self">自分戦術</button>
             <button class="pill" data-cat="opp">相手戦術</button>
             <button class="pill" data-cat="inter">非線形・準備</button>
+            <button class="pill" data-cat="synergy">シナジー</button>
+            <button class="pill" data-cat="demerit">デメリット</button>
+            <button class="pill" data-cat="future">将来利益・TTK</button>
           </div>
           <div id="feat-bars" class="bar-list"></div>
         </div>
@@ -367,7 +370,23 @@
       { idx: 44, name: "防御スキル使用可能", cat: "inter" },
       { idx: 45, name: "妨害スキル使用可能", cat: "inter" },
       { idx: 46, name: "攻撃スキル使用可能", cat: "inter" },
-      { idx: 47, name: "相手行動阻害(静寂/失明等)", cat: "inter" }
+      { idx: 47, name: "相手行動阻害(静寂/失明等)", cat: "inter" },
+      { idx: 48, name: "シナジー: 盾×スパイク/ブースト", cat: "synergy" },
+      { idx: 49, name: "シナジー: 魔刻変換×高コスト大技", cat: "synergy" },
+      { idx: 50, name: "シナジー: 連撃・追撃コンボ", cat: "synergy" },
+      { idx: 51, name: "シナジー: 補充/氷結ループ", cat: "synergy" },
+      { idx: 52, name: "シナジー: 復活×自傷/奇妙な飲料", cat: "synergy" },
+      { idx: 53, name: "デメリット: 自滅カウント危険度", cat: "demerit" },
+      { idx: 54, name: "デメリット: 継続自傷/出血/負防御", cat: "demerit" },
+      { idx: 55, name: "デメリット: 次T相手致死圧", cat: "demerit" },
+      { idx: 56, name: "デメリット: 相手反撃/罠警戒", cat: "demerit" },
+      { idx: 57, name: "相手の出血・自滅リスク", cat: "demerit" },
+      { idx: 58, name: "将来利益: 撃破ターン差(TTK)", cat: "future" },
+      { idx: 59, name: "将来利益: 遅延・チャージ火力", cat: "future" },
+      { idx: 60, name: "将来利益: 継続回復・マナ基盤", cat: "future" },
+      { idx: 61, name: "将来利益: 安全な防御/反射/睡眠", cat: "future" },
+      { idx: 62, name: "手札傾向: 攻め寄り比率", cat: "future" },
+      { idx: 63, name: "手札傾向: 守り・妨害・遅延比率", cat: "future" }
     ];
 
     const state = {
@@ -406,18 +425,18 @@
       const a1 = new Array(h1);
       for (let i = 0; i < h1; i++) {
         let s = b1[i], off = i * inDim;
-        for (let j = 0; j < inDim; j++) s += w1[off + j] * x[j];
-        a1[i] = s > 0 ? s : 0;
+        for (let j = 0; j < inDim; j++) s += w1[off + j] * (x[j] || 0);
+        a1[i] = s > 0 ? s : 0.01 * s;
       }
       const a2 = new Array(h2);
       for (let i = 0; i < h2; i++) {
         let s = b2[i], off = i * h1;
         for (let j = 0; j < h1; j++) s += w2[off + j] * a1[j];
-        a2[i] = s > 0 ? s : 0;
+        a2[i] = s > 0 ? s : 0.01 * s;
       }
       let z = b3;
       for (let i = 0; i < h2; i++) z += w3[i] * a2[i];
-      return { layers: [x, a1, a2, [Math.tanh(z)]], out: Math.tanh(z) };
+      return { layers: [x.slice(0, inDim), a1, a2, [Math.tanh(z)]], out: Math.tanh(z) };
     }
 
     function forwardSupreme(m, x) {
@@ -425,7 +444,7 @@
       const a1 = new Array(h1);
       for (let i = 0; i < h1; i++) {
         let s = b1[i], off = i * inDim;
-        for (let j = 0; j < inDim; j++) s += w1[off + j] * x[j];
+        for (let j = 0; j < inDim; j++) s += w1[off + j] * (x[j] || 0);
         a1[i] = s > 0 ? s : 0.01 * s;
       }
       const a2 = new Array(h2);
@@ -442,7 +461,7 @@
       }
       let z = b4;
       for (let i = 0; i < h3; i++) z += w4[i] * a3[i];
-      return { layers: [x, a1, a2, a3, [Math.tanh(z)]], out: Math.tanh(z) };
+      return { layers: [x.slice(0, inDim), a1, a2, a3, [Math.tanh(z)]], out: Math.tanh(z) };
     }
 
     function updateSummaries() {
@@ -491,8 +510,8 @@
         ? [model.inDim, model.h1, model.h2, model.h3, 1]
         : [model.inDim, model.h1, model.h2, 1];
       const layerLabels = isSupreme
-        ? ["入力 (48特徴)", `隠れ層1 (${model.h1})`, `隠れ層2 (${model.h2})`, `隠れ層3 (${model.h3})`, "出力 (勝率)"]
-        : ["入力 (48特徴)", `隠れ層1 (${model.h1})`, `隠れ層2 (${model.h2})`, "出力 (勝率)"];
+        ? [`入力 (${model.inDim}特徴)`, `隠れ層1 (${model.h1})`, `隠れ層2 (${model.h2})`, `隠れ層3 (${model.h3})`, "出力 (勝率)"]
+        : [`入力 (${model.inDim}特徴)`, `隠れ層1 (${model.h1})`, `隠れ層2 (${model.h2})`, "出力 (勝率)"];
       const weights = isSupreme
         ? [model.w1, model.w2, model.w3, model.w4]
         : [model.w1, model.w2, model.w3];
@@ -697,11 +716,12 @@
         box.innerHTML = "<div class='desc'>上級・最上級の両方のJSONが必要です。</div>";
         return;
       }
-      const uNorms = computeFeatureNorms(state.upper.mlp.w1, 48, state.upper.mlp.h1);
-      const sNorms = computeFeatureNorms(state.supreme.deepMlp.w1, 48, state.supreme.deepMlp.h1);
+      const dim = Math.min(state.upper.mlp.inDim, state.supreme.deepMlp.inDim, FEATURES.length);
+      const uNorms = computeFeatureNorms(state.upper.mlp.w1, state.upper.mlp.inDim, state.upper.mlp.h1);
+      const sNorms = computeFeatureNorms(state.supreme.deepMlp.w1, state.supreme.deepMlp.inDim, state.supreme.deepMlp.h1);
       const uMax = Math.max(...uNorms.map((o) => o.norm), 0.01);
       const sMax = Math.max(...sNorms.map((o) => o.norm), 0.01);
-      const rows = FEATURES.map((f) => {
+      const rows = FEATURES.slice(0, dim).map((f) => {
         const uPct = (uNorms[f.idx].norm / uMax) * 100;
         const sPct = (sNorms[f.idx].norm / sMax) * 100;
         return { f, uPct, sPct, diff: sPct - uPct };
@@ -780,7 +800,7 @@
 
     function buildSimFeatureVector() {
       const s = state.sim;
-      const x = new Array(48).fill(0);
+      const x = new Array(64).fill(0);
       x[0] = clamp(s.myHp / 40, 0, 1.5);
       x[1] = clamp(s.oppHp / 40, 0, 1.5);
       x[2] = clamp((s.myHp - s.oppHp) / 40, -2, 2);
@@ -812,6 +832,15 @@
       x[40] = s.oppBigAtk ? 1 : 0;
       x[41] = s.myDanger ? 1 : 0;
       x[42] = 0.25; x[46] = 1;
+      // 48..63: Synergy / Demerit / Future Payoff estimates
+      x[48] = s.shieldDiff > 5 ? 0.7 : 0;
+      x[52] = (s.myRebirth && s.myDanger) ? 1.0 : 0;
+      x[53] = s.myDanger ? 1.2 : 0;
+      x[55] = clamp((s.oppBigAtk ? 0.9 : 0.4) * (40 / Math.max(10, s.myHp + Math.max(0, s.shieldDiff))), 0, 1.5);
+      x[56] = s.oppVoid ? 0.45 : 0;
+      x[58] = clamp(((s.myHp - s.oppHp) / 20) + (s.atkDiff / 15), -1.5, 1.5);
+      x[61] = s.myStarWing ? 0.7 : 0;
+      x[62] = 0.5; x[63] = 0.5;
       return x;
     }
 
@@ -882,8 +911,8 @@
         const isSup = state.tab === "supreme";
         const model = isSup ? state.supreme?.deepMlp : state.upper?.mlp;
         $("net-title").textContent = isSup
-          ? "🟣 最上級ニューラルネットワーク構造マップ（48 → 128 → 96 → 48 → 1）"
-          : "🔴 上級ニューラルネットワーク構造マップ（48 → 64 → 32 → 1）";
+          ? `🟣 最上級ニューラルネットワーク構造マップ（${model ? `${model.inDim} → ${model.h1} → ${model.h2} → ${model.h3} → 1` : "未読込"}）`
+          : `🔴 上級ニューラルネットワーク構造マップ（${model ? `${model.inDim} → ${model.h1} → ${model.h2} → 1` : "未読込"}）`;
         drawNetworkCanvas("net-canvas", model, isSup);
         drawHistogram(model, isSup);
         renderFeatureBars(model, isSup);

@@ -5,24 +5,24 @@ window.MYOCT_AI = (function () {
   const DATA = window.MYOCT_DATA;
   const ENG = window.MYOCT_ENGINE;
 
-  const STORAGE_KEY = "myoct_rl_online_v2";
-  const LEGACY_STORAGE_KEY = "myoct_rl_online_v1";
-  const SUPREME_STORAGE_KEY = "myoct_supreme_online_v1";
+  const STORAGE_KEY = "myoct_rl_online_v3";
+  const LEGACY_STORAGE_KEY = "myoct_rl_online_v2";
+  const SUPREME_STORAGE_KEY = "myoct_supreme_online_v2";
   const FEATURE_DIM = 20;
-  const MLP_IN = 48;
-  const MLP_H1 = 64;
-  const MLP_H2 = 32;
-  const MLP_PARAM_COUNT = MLP_IN * MLP_H1 + MLP_H1 + MLP_H1 * MLP_H2 + MLP_H2 + MLP_H2 + 1; // 5,249
+  const MLP_IN = 64;
+  const MLP_H1 = 80;
+  const MLP_H2 = 40;
+  const MLP_PARAM_COUNT = MLP_IN * MLP_H1 + MLP_H1 + MLP_H1 * MLP_H2 + MLP_H2 + MLP_H2 + 1; // 8,481
 
-  // Expanded Deep MLP for 最上級 (Supreme): 48 -> 128 -> 128 -> 64 -> 1 (30,977 params? Let's compute exact!)
-  const DEEP_H1 = 128;
-  const DEEP_H2 = 96;
-  const DEEP_H3 = 48;
+  // Expanded Deep MLP for 最上級 (Supreme): 64 -> 160 -> 112 -> 56 -> 1 (34,833 params)
+  const DEEP_H1 = 160;
+  const DEEP_H2 = 112;
+  const DEEP_H3 = 56;
   const DEEP_PARAM_COUNT =
     MLP_IN * DEEP_H1 + DEEP_H1 +
     DEEP_H1 * DEEP_H2 + DEEP_H2 +
     DEEP_H2 * DEEP_H3 + DEEP_H3 +
-    DEEP_H3 + 1; // 23,377 params!
+    DEEP_H3 + 1; // 34,833 params!
 
   const PRIOR_FEATURE_WEIGHTS = [
     1.15,  // 0: myHpRatio
@@ -127,7 +127,7 @@ window.MYOCT_AI = (function () {
       let sum = b1[i];
       const off = i * MLP_IN;
       for (let j = 0; j < MLP_IN; j++) sum += w1[off + j] * x[j];
-      a1[i] = sum > 0 ? sum : 0; // ReLU
+      a1[i] = sum > 0 ? sum : 0.01 * sum; // LeakyReLU prevents dead neurons
     }
 
     const a2 = new Array(MLP_H2);
@@ -137,7 +137,7 @@ window.MYOCT_AI = (function () {
       let sum = b2[i];
       const off = i * MLP_H1;
       for (let j = 0; j < MLP_H1; j++) sum += w2[off + j] * a1[j];
-      a2[i] = sum > 0 ? sum : 0; // ReLU
+      a2[i] = sum > 0 ? sum : 0.01 * sum; // LeakyReLU
     }
 
     let z3 = mlp.b3;
@@ -165,8 +165,8 @@ window.MYOCT_AI = (function () {
     const b2 = mlp.b2;
     const dA1 = new Array(MLP_H1).fill(0);
     for (let i = 0; i < MLP_H2; i++) {
-      if (a2[i] <= 0) continue;
-      const dZ2 = clamp(dA2[i], -1.0, 1.0);
+      const slope2 = a2[i] > 0 ? 1.0 : 0.01;
+      const dZ2 = clamp(dA2[i] * slope2, -1.0, 1.0);
       const off = i * MLP_H1;
       for (let j = 0; j < MLP_H1; j++) {
         dA1[j] += dZ2 * w2[off + j];
@@ -178,8 +178,8 @@ window.MYOCT_AI = (function () {
     const w1 = mlp.w1;
     const b1 = mlp.b1;
     for (let i = 0; i < MLP_H1; i++) {
-      if (a1[i] <= 0) continue;
-      const dZ1 = clamp(dA1[i], -1.0, 1.0);
+      const slope1 = a1[i] > 0 ? 1.0 : 0.01;
+      const dZ1 = clamp(dA1[i] * slope1, -1.0, 1.0);
       const off = i * MLP_IN;
       for (let j = 0; j < MLP_IN; j++) {
         w1[off + j] = clamp(w1[off + j] * decay + lr * dZ1 * x[j], -3.0, 3.0);
@@ -719,7 +719,117 @@ window.MYOCT_AI = (function () {
       myDefenseReady,
       myDisruptReady,
       myAttackReady,
-      oppLocked
+      oppLocked,
+      ...extractSynergyDemeritFuture16(sanState, playerIdx, me, opps, myStats)
+    ];
+  }
+
+  function extractSynergyDemeritFuture16(sanState, playerIdx, me, opps, myStats) {
+    const allMySlots = [...(me.initialSlots || []), ...(me.drawnSlots || [])];
+    const hasSkill = (id) => allMySlots.some((sl) => sl.skillId === id && !sl.exiled);
+    const hasAny = (ids) => ids.some(hasSkill);
+    const exiledCount = (me.drawnSlots || []).filter((sl) => sl.exiled).length;
+
+    // 48..52: Skill Synergies (5)
+    const synShield = (hasAny(["012", "043", "104"]) && hasAny(["024", "101"]))
+      ? clamp(0.4 + ((me.shield || 0) / 25) + (Math.max(0, myStats.def) / 15), 0, 1.5) : 0;
+    const synManaTime = (me.manaTimeConvertActive || hasSkill("021"))
+      ? clamp(0.35 + allMySlots.filter((sl) => {
+          const d = !sl.exiled && DATA.getSkill(sl.skillId);
+          return d && (Number(d.cost) >= 4 || ["076", "099", "055", "062"].includes(d.id));
+        }).length * 0.35, 0, 1.5) : 0;
+    const synMultiHit = clamp(
+      ((hasSkill("073") && (hasSkill("100") || me.shineWaveTurns > 0 || me.jobId === "sword_saint")) ? 0.7 : 0) +
+      ((hasSkill("087") && hasSkill("088")) ? 0.5 : 0) +
+      ((me.jobId === "manhunter" && (hasSkill("010") || hasSkill("077") || hasSkill("100"))) ? 0.6 : 0) +
+      ((me.dragonDescentStacks > 0 && hasAny(["073", "077", "100", "035"])) ? 0.5 : 0),
+      0, 1.5
+    );
+    const synIceReload = clamp(
+      ((hasSkill("001") && exiledCount > 0) ? Math.min(1.0, exiledCount * 0.35) : 0) +
+      ((hasSkill("080") && hasAny(["081", "082", "083"])) ? 0.6 : 0),
+      0, 1.5
+    );
+    const synReviveRisk = ((me.rebirthStacks > 0 || me.resurrectionStacks > 0 || hasAny(["071", "017", "025"])) && hasAny(["102", "014", "079", "103"])) ? 1.0 : 0;
+
+    // TTK calculations for demerit & future-turn awareness
+    const myTtks = opps.map((o) => estimateTurnsToKill(sanState, playerIdx, o.index));
+    const oppTtks = opps.map((o) => estimateTurnsToKill(sanState, o.index, playerIdx));
+    const myMinTtk = Math.min(...myTtks);
+    const myAllKillTtk = myTtks.reduce((a, b) => a + b, 0);
+    const oppMinTtk = Math.min(...oppTtks);
+
+    // 53..57: Demerits & Risks (5)
+    let mySelfDeathRisk = 0;
+    if (me.strangeDrinkDeathTurns > 0) {
+      const oppHasStall = opps.some((o) => o.rebirthStacks > 0 || o.resurrectionStacks > 0 || o.starWingTurns > 0 || (o.drawnSlots || []).some((sl) => sl.skillId === "092" && !sl.exiled));
+      const canWin = myAllKillTtk <= (me.strangeDrinkDeathTurns - 0.15) && !oppHasStall;
+      mySelfDeathRisk = canWin ? 0.2 : (me.strangeDrinkDeathTurns === 1 ? 1.5 : 1.0);
+    }
+    const mySelfDrainRisk = clamp(
+      ((me.scytheActive || me.godsWarriorActive) ? 0.45 : 0) +
+      (me.backfireFieldTurns > 0 ? 0.4 : 0) +
+      (myStats.def < 0 ? Math.min(0.6, Math.abs(myStats.def) * 0.12) : 0) +
+      ((me.bleedGauge || 0) / 100),
+      0, 1.5
+    );
+    const oppLethalPressure = clamp(1.0 / Math.max(0.65, oppMinTtk), 0, 1.5);
+    const oppCounterTrap = clamp(
+      (opps.some((o) => o.starWingTurns > 0) ? 0.6 : 0) +
+      (opps.some((o) => o.fatalStanceActive) ? 0.45 : 0) +
+      (opps.some((o) => (o.drawnSlots || []).some((sl) => sl.skillId === "092" && !sl.exiled)) ? 0.45 : 0) +
+      (allMySlots.some((sl) => sl.trapped || sl.arsonTurns > 0 || sl.sticky) ? 0.45 : 0),
+      0, 1.5
+    );
+    const oppSelfRisk = clamp(
+      Math.max(...opps.map((o) => (o.bleedGauge || 0) / 100)) +
+      (opps.some((o) => o.strangeDrinkDeathTurns > 0) ? 0.7 : 0) +
+      (opps.some((o) => o.backfireFieldTurns > 0 && o.hp <= 15) ? 0.4 : 0),
+      0, 1.5
+    );
+
+    // 58..63: Future-Turn Payoffs & Hand Archetype (6)
+    const ttkRace = clamp((oppMinTtk - myMinTtk) / 6.0, -1.5, 1.5);
+    const delayedPayoff = clamp(
+      ((me.delayedSkills || []).length * 0.45) +
+      ((me.goldenTrainAcc || 0) / 120) +
+      ((me.icicleAtkBonus || 0) / 20) +
+      (me.cosmicReady ? 0.9 : (me.cosmicTurns > 0 ? 0.35 : 0)) +
+      (me.meditationTurns > 0 ? 0.45 : 0),
+      0, 1.5
+    );
+    const sustainEngine = clamp(
+      (me.abyssalLightRegenTurns > 0 ? 0.55 : 0) +
+      (me.shineWaveTurns > 0 ? 0.55 : 0) +
+      ((me.hellGateStacks || 0) * 0.4) +
+      ((me.dragonDescentStacks || 0) * 0.4) +
+      ((me.manaGainBonus || 0) * 0.25),
+      0, 1.5
+    );
+    const safeDefensePayoff = clamp(
+      (me.starWingTurns > 0 ? 0.65 + clamp((me.starWingStoredDmg || 0) / 20, 0, 0.5) : 0) +
+      (me.emperorShieldGuardActive ? 0.55 : 0) +
+      (me.hellionDefActive ? 0.3 : 0) +
+      (me.purityImmuneTurns > 0 ? 0.3 : 0) +
+      ((me.coldSleepTurns > 0 && oppMinTtk >= me.coldSleepTurns + 0.8) ? 0.6 : 0),
+      0, 1.5
+    );
+    let atkCards = 0, ctrlCards = 0, totalCards = 0;
+    for (const sl of allMySlots) {
+      if (sl.exiled || !sl.skillId || sl.skillId === "???") continue;
+      const d = DATA.getSkill(sl.skillId);
+      if (!d) continue;
+      totalCards++;
+      if (d.category === "attack") atkCards++;
+      else if (d.category === "defense" || d.category === "obstruction" || ["082", "095", "099", "021", "026", "058", "015"].includes(d.id)) ctrlCards++;
+    }
+    const handAggroRatio = totalCards > 0 ? clamp(atkCards / totalCards, 0, 1) : 0.5;
+    const handControlRatio = totalCards > 0 ? clamp(ctrlCards / totalCards, 0, 1) : 0.5;
+
+    return [
+      synShield, synManaTime, synMultiHit, synIceReload, synReviveRisk,
+      mySelfDeathRisk, mySelfDrainRisk, oppLethalPressure, oppCounterTrap, oppSelfRisk,
+      ttkRace, delayedPayoff, sustainEngine, safeDefensePayoff, handAggroRatio, handControlRatio
     ];
   }
 
@@ -1064,15 +1174,19 @@ window.MYOCT_AI = (function () {
       if (bestFollow > -8.0) return bestFollow + 0.06;
     }
 
+    const isReactiveDefense =
+      ["015", "012", "043", "058", "082", "104", "init_fatal_stance"].includes(action.skillId) ||
+      (action.type === "wait" && sanState.players[npcIdx] && sanState.players[npcIdx].emperorGuardActive);
+
     if (mode === "supreme") {
-      const baseEval = useCounterPly
+      const baseEval = (useCounterPly || isReactiveDefense)
         ? evaluateOpponentCounter(sim, npcIdx, weights, true, deepMlp)
         : (0.76 * supremeValueOfState(sim, npcIdx, deepMlp, weights) + 0.24 * evalHeuristic(sim, npcIdx) + 0.55 * computeTacticalTtkAndDemerit(sim, npcIdx));
       return baseEval + (action.type === "wait" ? -0.2 : 0);
     }
 
     if (mode === "apex" || mode === "rl") {
-      const baseEval = useCounterPly
+      const baseEval = (useCounterPly || isReactiveDefense)
         ? evaluateOpponentCounter(sim, npcIdx, weights, false, null)
         : (0.70 * mlpValueOfState(sim, npcIdx, weights) + 0.30 * evalHeuristic(sim, npcIdx) + 0.55 * computeTacticalTtkAndDemerit(sim, npcIdx));
       return baseEval + (action.type === "wait" ? -0.2 : 0);
@@ -1550,7 +1664,10 @@ window.MYOCT_AI = (function () {
         const delta = st.winner === i ? 0.02 : -0.015;
         if (builtJobs[i]) w.jobBias[builtJobs[i]] = clamp((w.jobBias[builtJobs[i]] || 0) + delta, -1.2, 1.2);
         for (const sid of builtSkills[i]) {
-          w.skillBias[sid] = clamp((w.skillBias[sid] || 0) + delta * 0.35, -1.5, 1.5);
+          // Only update passive/auto-trigger skills via match outcome; active skills are learned via 1-step TD advantage!
+          if (["050", "059", "064", "084", "092"].includes(sid)) {
+            w.skillBias[sid] = clamp((w.skillBias[sid] || 0) + delta * 0.45, -1.5, 1.5);
+          }
         }
       }
     } else if (st.players.length >= 2) {

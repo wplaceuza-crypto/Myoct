@@ -127,10 +127,10 @@
     const box = $("npc-difficulty-desc");
     if (!sel || !box) return;
     const st = AI && AI.getStats ? AI.getStats() : null;
-    const rlParams = st ? st.mlpParamCount.toLocaleString() : "5,249";
-    const rlEps = st ? formatManGames(st.mlpEpisodes) : "46.5万戦";
-    const supParams = st ? st.supremeParamCount.toLocaleString() : "23,361";
-    const supEps = st ? formatManGames(st.supremeEpisodes) : "127.5万戦";
+    const rlParams = st ? st.mlpParamCount.toLocaleString() : "8,481";
+    const rlEps = st ? formatManGames(st.mlpEpisodes) : "0戦";
+    const supParams = st ? st.supremeParamCount.toLocaleString() : "34,833";
+    const supEps = st ? formatManGames(st.supremeEpisodes) : "0戦";
 
     // Keep dropdown option labels synced with live loaded weights
     const optRl = sel.querySelector('option[value="rl"]');
@@ -141,8 +141,8 @@
     const descriptions = {
       easy: "🟢 初級（ルーキー）：使えるスキルや回復を素直にランダム寄りで選択します。ルール練習や新役職・新編成の試し撃ちに最適です。",
       normal: "🟡 中級（タクティシャン）：1手先の期待値計算・キルライン判定・［即効］連鎖を使って堅実に立ち回るバランス型NPCです。",
-      rl: `🔴 上級（NN ${rlParams}パラ・${rlEps}）：48入力・${rlParams}パラメータのMLP＋2手先相手反撃読み＋撃破ターン予測(TTK)＆デメリット・自滅回避（奇妙な飲料など）を搭載。${rlEps}のリーグ自己対戦で鍛えた強力AIです。`,
-      supreme: `🟣 最上級（拡張NN ${supParams}パラ＋MCTS・${supEps}）：48→128→96→48→1の4層LeakyReLU大型NN（${supParams}パラメータ）＋UCB1 MCTS＋2手先反撃読み＋撃破ターン予測(TTK)＆デメリット・自滅回避を搭載した${supEps}学習済み究極モデルです。`
+      rl: `🔴 上級（NN ${rlParams}パラ・${rlEps}）：64入力・${rlParams}パラメータのLeakyReLU MLP＋シナジー/デメリット/将来利益認識＋2手先反撃読み＋撃破ターン予測(TTK)を搭載（現在 ${rlEps}学習済み）。`,
+      supreme: `🟣 最上級（拡張NN ${supParams}パラ＋MCTS・${supEps}）：64→160→112→56→1の4層LeakyReLU大型NN（${supParams}パラメータ）＋UCB1 MCTS＋シナジー/デメリット/将来利益認識＋2手先反撃読みを搭載（現在 ${supEps}学習済み）。`
     };
 
     const d = sel.value || "supreme";
