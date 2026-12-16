@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261216a" />
+  <link rel="stylesheet" href="style.css?v=20261216b" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -147,6 +147,15 @@
                 <input id="input-rl-weights-file" type="file" accept=".json,application/json" class="hidden" />
                 <button id="btn-npc-rl-reset" class="btn btn-xs btn-ghost">↺ 学習リセット</button>
                 <a href="visualizer.html" target="_blank" rel="noopener" class="btn btn-xs btn-secondary" title="上級NN・最上級NNの中身（ニューラルネット構造・特徴量重要度・リアルタイム推論）を可視化">🧠 AI脳内可視化</a>
+              </div>
+            </div>
+            <div class="npc-rl-bar" style="margin-top:6px;">
+              <span id="replay-stats-text" class="muted small">📜 対戦履歴：0試合記録中</span>
+              <div class="btn-row" style="gap: 6px; flex-wrap: wrap;">
+                <button id="btn-replay-export" class="btn btn-xs btn-secondary" title="自動記録された人間＆NPCの対戦履歴をJSONとして書き出し（Discord等で共有可能）">📜 履歴JSON書き出し</button>
+                <button id="btn-replay-train" class="btn btn-xs btn-secondary" title="1つ〜複数の対戦履歴JSONをそのまま選択して上級・最上級NNにまとめて学習（統合不要）">🎓 履歴から学習（複数OK）</button>
+                <input id="input-replay-files" type="file" accept=".json,application/json" multiple class="hidden" />
+                <button id="btn-replay-clear" class="btn btn-xs btn-ghost">🗑 履歴クリア</button>
               </div>
             </div>
           </div>
@@ -539,10 +548,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261216a"></script>
-  <script src="engine.js?v=20261216a"></script>
-  <script src="net.js?v=20261216a"></script>
-  <script src="ai.js?v=20261216a"></script>
-  <script src="app.js?v=20261216a"></script>
+  <script src="data.js?v=20261216b"></script>
+  <script src="engine.js?v=20261216b"></script>
+  <script src="net.js?v=20261216b"></script>
+  <script src="ai.js?v=20261216b"></script>
+  <script src="app.js?v=20261216b"></script>
 </body>
 </html>

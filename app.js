@@ -157,6 +157,14 @@
     const st = AI.getStats();
     el.textContent = `🧠 上級NN(${st.mlpParamCount.toLocaleString()}パラ/${st.mlpEpisodes.toLocaleString()}戦) ｜ 最上級NN(${st.supremeParamCount.toLocaleString()}パラ/${st.supremeEpisodes.toLocaleString()}戦) ｜ 追加 ${st.onlineGames}戦`;
     updateNpcDiffDescUi();
+    updateReplayStatsUi();
+  }
+
+  function updateReplayStatsUi() {
+    const el = $("replay-stats-text");
+    if (!el || !AI || !AI.getReplayStats) return;
+    const rs = AI.getReplayStats();
+    el.textContent = `📜 対戦履歴：${rs.matchCount}試合記録中（計${rs.stepCount}手 / 人間勝利${rs.humanWins}回）`;
   }
 
   function refreshNpcDeckSelectors() {
@@ -201,7 +209,12 @@
       if (!npcMatchRecorded && (npcConfig.difficulty === "rl" || npcConfig.difficulty === "supreme" || npcConfig.difficulty === "apex")) {
         npcMatchRecorded = true;
         AI.recordMatchOutcome(hostAuthState.winner, npcConfig.npcIndices, npcConfig.difficulty);
+        if (AI.finalizeMatchReplay) AI.finalizeMatchReplay(hostAuthState, npcConfig.npcIndices);
         updateNpcRlStatsUi();
+      } else if (!npcMatchRecorded && AI && AI.finalizeMatchReplay) {
+        npcMatchRecorded = true;
+        AI.finalizeMatchReplay(hostAuthState, npcConfig.npcIndices);
+        updateReplayStatsUi();
       }
       return;
     }
@@ -246,6 +259,7 @@
       npcTimer = setTimeout(() => {
         if (!npcConfig.enabled || !hostAuthState || hostAuthState.phase !== "battle" || hostAuthState.activePlayer !== actorIdx) return;
         const action = AI.chooseAction(hostAuthState, actorIdx, npcConfig.difficulty);
+        if (AI.recordTurnForReplay) AI.recordTurnForReplay(hostAuthState, actorIdx, action, false);
         const res = ENG.performAction(hostAuthState, actorIdx, action);
         if (!res || !res.ok) {
           const fallbackTarget = hostAuthState.players.find((p) => p.index !== actorIdx && p.hp > 0)?.index ?? 0;
@@ -335,7 +349,13 @@
         res = ENG.setPlayerReady(hostAuthState, playerIdx, intent.ready, intent.playerName);
         break;
       case "action":
+        if (AI && AI.recordTurnForReplay) AI.recordTurnForReplay(hostAuthState, playerIdx, intent.action, true);
         res = ENG.performAction(hostAuthState, playerIdx, intent.action);
+        if (hostAuthState.phase === "finished" && !npcConfig.enabled && !npcMatchRecorded && AI && AI.finalizeMatchReplay) {
+          npcMatchRecorded = true;
+          AI.finalizeMatchReplay(hostAuthState, []);
+          updateReplayStatsUi();
+        }
         break;
       case "set_draft_skills":
         res = ENG.setDraftSkills(hostAuthState, playerIdx, intent.skillIds);
@@ -1780,6 +1800,59 @@
       AI.resetOnlineLearning();
       updateNpcRlStatsUi();
     });
+
+    const btnReplayExport = $("btn-replay-export");
+    if (btnReplayExport) {
+      btnReplayExport.addEventListener("click", () => {
+        if (!AI || !AI.exportReplays) return;
+        const data = AI.exportReplays();
+        if (!data.matches || data.matches.length === 0) {
+          alert("まだ記録された対戦履歴がありません。NPC戦や対人戦を1試合以上プレイすると自動で記録されます。");
+          return;
+        }
+        const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+        a.href = url;
+        a.download = `myoct_replays_${stamp}_${data.matches.length}games.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    }
+
+    const btnReplayTrain = $("btn-replay-train");
+    const inputReplayFiles = $("input-replay-files");
+    if (btnReplayTrain && inputReplayFiles) {
+      btnReplayTrain.addEventListener("click", () => inputReplayFiles.click());
+      inputReplayFiles.addEventListener("change", async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = "";
+        if (!files.length || !AI || !AI.trainFromReplays) return;
+        const parsed = [];
+        for (const f of files) {
+          try {
+            parsed.push(JSON.parse(await f.text()));
+          } catch (err) {
+            alert(`${f.name} の読込に失敗しました: ${err.message}`);
+          }
+        }
+        if (!parsed.length) return;
+        const res = AI.trainFromReplays(parsed, { tier: "both", epochs: 12 });
+        updateNpcRlStatsUi();
+        alert(`対戦履歴からの学習が完了しました！\n読み込みファイル: ${files.length}件（統合不要）\n対象試合数: ${res.trainedMatches}試合（重複除外済み）\n学習ステップ数: ${res.trainedSteps.toLocaleString()}手（${res.epochs}エポック）`);
+      });
+    }
+
+    const btnReplayClear = $("btn-replay-clear");
+    if (btnReplayClear) {
+      btnReplayClear.addEventListener("click", () => {
+        if (!AI || !AI.clearReplays) return;
+        if (!confirm("ブラウザに保存されている対戦履歴を削除しますか？（学習済みの重みは消えません）")) return;
+        AI.clearReplays();
+        updateReplayStatsUi();
+      });
+    }
 
     $("btn-host").addEventListener("click", () => {
       NET.hostWithCode(lobbyMode, lobbyPlayerCount);

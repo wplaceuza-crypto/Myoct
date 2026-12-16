@@ -8,6 +8,8 @@ window.MYOCT_AI = (function () {
   const STORAGE_KEY = "myoct_rl_online_v3";
   const LEGACY_STORAGE_KEY = "myoct_rl_online_v2";
   const SUPREME_STORAGE_KEY = "myoct_supreme_online_v2";
+  const REPLAY_STORAGE_KEY = "myoct_human_replays_v1";
+  const MAX_STORED_REPLAYS = 250;
   const FEATURE_DIM = 20;
   const MLP_IN = 64;
   const MLP_H1 = 80;
@@ -1917,6 +1919,209 @@ window.MYOCT_AI = (function () {
     return true;
   }
 
+  // --- Human & NPC Battle Replay Recorder + Multi-File Offline RL Trainer ---
+
+  let activeReplaySteps = [];
+  let activeReplayMatchId = null;
+
+  function loadStoredReplays() {
+    try {
+      const raw = localStorage.getItem(REPLAY_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveStoredReplays(list) {
+    try {
+      const trimmed = list.length > MAX_STORED_REPLAYS ? list.slice(list.length - MAX_STORED_REPLAYS) : list;
+      localStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(trimmed));
+    } catch {
+      // If quota exceeded, keep most recent 80 matches
+      try {
+        localStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(list.slice(-80)));
+      } catch {}
+    }
+  }
+
+  function resetActiveReplay() {
+    activeReplaySteps = [];
+    activeReplayMatchId = `m_${Date.now()}_${Math.floor(Math.random() * 1e6).toString(36)}`;
+  }
+
+  function recordTurnForReplay(state, actorIdx, action, isHuman) {
+    if (!state || state.phase !== "battle") return;
+    if (state.settings && state.settings.verifyMode) return; // Skip sandbox verify matches
+    if (!activeReplayMatchId) resetActiveReplay();
+    const san = ENG.getSanitizedState(state, actorIdx);
+    const phi64 = extractFeatures48(san, actorIdx);
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    const skillId = action && action.type === "skill" ? action.skillId : (action && action.type ? `_${action.type}` : "_other");
+    activeReplaySteps.push({
+      actorIdx,
+      isHuman: !!isHuman,
+      skillId,
+      phi20: phi64.slice(0, FEATURE_DIM).map(r3),
+      phi64: phi64.map(r3)
+    });
+  }
+
+  function finalizeMatchReplay(state, npcIndices = []) {
+    if (!state || state.phase !== "finished") return null;
+    if (state.settings && state.settings.verifyMode) return null;
+    if (!activeReplaySteps || activeReplaySteps.length < 2) {
+      resetActiveReplay();
+      return null;
+    }
+    const npcSet = new Set(npcIndices || []);
+    const mode = state.settings.lawlessMode ? "lawless" : state.settings.freeDeckMode ? "free" : state.settings.draftBattleMode ? "draft" : "normal";
+    const matchObj = {
+      id: activeReplayMatchId || `m_${Date.now()}_${Math.floor(Math.random() * 1e6).toString(36)}`,
+      recordedAt: new Date().toISOString(),
+      mode,
+      isNpcMatch: npcSet.size > 0,
+      winner: state.winner,
+      players: (state.players || []).map((p) => ({
+        index: p.index,
+        isHuman: !npcSet.has(p.index),
+        jobId: p.jobId,
+        skills: (p.drawnSlots || []).map((sl) => sl.skillId).filter((id) => id && id !== "???")
+      })),
+      steps: activeReplaySteps
+    };
+
+    const stored = loadStoredReplays();
+    if (!stored.some((m) => m.id === matchObj.id)) {
+      stored.push(matchObj);
+      saveStoredReplays(stored);
+    }
+
+    // Immediate imitation learning from human winner's trace!
+    const winnerPlayer = matchObj.players.find((p) => p.index === matchObj.winner);
+    if (winnerPlayer && winnerPlayer.isHuman) {
+      const winTrace = matchObj.steps
+        .filter((s) => s.actorIdx === matchObj.winner)
+        .map((s) => ({ phi20: s.phi20, phi48: s.phi64, skillId: s.skillId }));
+      if (winTrace.length > 0) {
+        updateWeightsFromTrace(activeWeights, winTrace, 1.0, 0.014, 0.0045);
+        updateDeepMlpFromTrace(activeSupreme.deepMlp, winTrace, 1.0, 0.003);
+        if (winnerPlayer.jobId) {
+          activeWeights.jobBias[winnerPlayer.jobId] = clamp((activeWeights.jobBias[winnerPlayer.jobId] || 0) + 0.025, -1.2, 1.2);
+        }
+        saveOnlineOverlay();
+      }
+    }
+
+    resetActiveReplay();
+    return matchObj;
+  }
+
+  function getReplayStats() {
+    const list = loadStoredReplays();
+    let stepCount = 0;
+    let humanWins = 0;
+    for (const m of list) {
+      stepCount += (m.steps && m.steps.length) || 0;
+      const wp = (m.players || []).find((p) => p.index === m.winner);
+      if (wp && wp.isHuman) humanWins++;
+    }
+    return { matchCount: list.length, stepCount, humanWins };
+  }
+
+  function exportReplays() {
+    const matches = loadStoredReplays();
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      matchCount: matches.length,
+      matches
+    };
+  }
+
+  function clearReplays() {
+    try { localStorage.removeItem(REPLAY_STORAGE_KEY); } catch {}
+    resetActiveReplay();
+  }
+
+  function trainFromReplays(inputs, opts = {}) {
+    const tier = opts.tier || "both"; // "upper" | "supreme" | "both"
+    const epochs = Math.max(1, Math.min(100, Number(opts.epochs) || 12));
+    const seen = new Set();
+    const matches = [];
+    const arr = Array.isArray(inputs) ? inputs : [inputs];
+    for (const item of arr) {
+      if (!item) continue;
+      const list = Array.isArray(item.matches) ? item.matches : (Array.isArray(item) ? item : (item.steps ? [item] : []));
+      for (const m of list) {
+        if (!m || !Array.isArray(m.steps) || m.steps.length === 0) continue;
+        const key = m.id || `${m.recordedAt || ""}_${m.steps.length}_${m.winner}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        matches.push(m);
+      }
+    }
+    if (matches.length === 0) return { trainedMatches: 0, trainedSteps: 0, epochs: 0 };
+
+    let totalStepsTrained = 0;
+    for (let ep = 0; ep < epochs; ep++) {
+      // Fisher-Yates shuffle each epoch
+      for (let i = matches.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [matches[i], matches[j]] = [matches[j], matches[i]];
+      }
+      for (const m of matches) {
+        const byPlayer = {};
+        for (const s of m.steps) {
+          if (!Array.isArray(s.phi64) || s.phi64.length !== MLP_IN) continue;
+          if (!byPlayer[s.actorIdx]) byPlayer[s.actorIdx] = { isHuman: !!s.isHuman, trace: [] };
+          byPlayer[s.actorIdx].trace.push({
+            phi20: Array.isArray(s.phi20) && s.phi20.length === FEATURE_DIM ? s.phi20 : s.phi64.slice(0, FEATURE_DIM),
+            phi48: s.phi64,
+            skillId: s.skillId || "_other"
+          });
+        }
+        for (const [pIdxStr, bundle] of Object.entries(byPlayer)) {
+          const pIdx = Number(pIdxStr);
+          const won = m.winner === pIdx;
+          const reward = won ? 1.0 : -1.0;
+          // Human trajectories receive 1.5x learning weight for stronger imitation!
+          const mult = bundle.isHuman ? 1.5 : 1.0;
+          if (tier === "upper" || tier === "both") {
+            updateWeightsFromTrace(activeWeights, bundle.trace, reward, 0.01 * mult, 0.0035 * mult);
+          }
+          if (tier === "supreme" || tier === "both") {
+            updateDeepMlpFromTrace(activeSupreme.deepMlp, bundle.trace, reward, 0.0024 * mult);
+          }
+          totalStepsTrained += bundle.trace.length;
+        }
+        if ((tier === "upper" || tier === "both") && ep === 0) {
+          for (const pl of (m.players || [])) {
+            const delta = m.winner === pl.index ? (pl.isHuman ? 0.03 : 0.02) : (pl.isHuman ? -0.02 : -0.015);
+            if (pl.jobId) activeWeights.jobBias[pl.jobId] = clamp((activeWeights.jobBias[pl.jobId] || 0) + delta, -1.2, 1.2);
+            for (const sid of (pl.skills || [])) {
+              if (["050", "059", "064", "084", "092"].includes(sid)) {
+                activeWeights.skillBias[sid] = clamp((activeWeights.skillBias[sid] || 0) + delta * 0.45, -1.5, 1.5);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (tier === "upper" || tier === "both") {
+      activeWeights.trainedEpisodes = (activeWeights.trainedEpisodes || 0) + matches.length;
+      roundWeights(activeWeights);
+    }
+    if (tier === "supreme" || tier === "both") {
+      activeSupreme.deepMlp = roundDeepMlp(activeSupreme.deepMlp);
+    }
+    saveOnlineOverlay();
+    return { trainedMatches: matches.length, trainedSteps: totalStepsTrained, epochs };
+  }
+
   return {
     init,
     getNpcDecks,
@@ -1929,6 +2134,12 @@ window.MYOCT_AI = (function () {
     startMatchEpisode,
     chooseAction,
     recordMatchOutcome,
+    recordTurnForReplay,
+    finalizeMatchReplay,
+    getReplayStats,
+    exportReplays,
+    clearReplays,
+    trainFromReplays,
     autoSetupNpc,
     buildRlDeck,
     chooseDraftPick,
