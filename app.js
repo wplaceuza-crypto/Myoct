@@ -1120,6 +1120,26 @@
     dsBtn.classList.toggle("hidden", !(actor.dragonSlayerActive && actor.dragonSlayerStrikeReady));
     dsBtn.disabled = !isMyTurn;
 
+    // Update mobile compact HP strip & latest log ticker
+    const mOpp = $("m-strip-opp");
+    const mSelf = $("m-strip-self");
+    const mTurn = $("m-strip-turn");
+    const mTicker = $("mobile-log-ticker");
+    if (mOpp && opp) {
+      mOpp.textContent = `🎯 ${opp.name} ${opp.hp}/${opp.maxHp}${opp.shield > 0 ? ` 🛡️${opp.shield}` : ""} 💧${opp.mana}`;
+    }
+    if (mSelf && actor) {
+      mSelf.textContent = `👤 ${actor.name} ${actor.hp}/${actor.maxHp}${actor.shield > 0 ? ` 🛡️${actor.shield}` : ""} 💧${actor.mana}`;
+    }
+    if (mTurn) {
+      mTurn.textContent = isMyTurn ? "⚡ 自分のターン" : `⏳ ${viewState.players[viewState.activePlayer]?.name || "相手"}の番`;
+    }
+    if (mTicker && viewState.logs && viewState.logs.length > 0) {
+      const last = viewState.logs[viewState.logs.length - 1];
+      const summary = last.text || (last.actionTitle ? `${last.playerName}: ${last.actionTitle}` : (last.notes && last.notes[last.notes.length - 1]) || "ログを見る...");
+      mTicker.textContent = `📜 ${summary}`;
+    }
+
     // Top Row: Opponent (or P2) Cards
     renderOpponentCardRow($("opp-initial-cards"), [...opp.initialSlots].reverse());
     renderOpponentCardRow($("opp-drawn-cards"), [...opp.drawnSlots].reverse());
@@ -1853,6 +1873,31 @@
         updateReplayStatsUi();
       });
     }
+
+    // Mobile battle screen side-edge slide-in drawer toggles
+    const setMobileDrawer = (which) => {
+      const scr = $("screen-battle");
+      const bd = $("mobile-drawer-backdrop");
+      const cl = $("mobile-drawer-close");
+      if (!scr) return;
+      const cur = scr.getAttribute("data-mobile-drawer");
+      const next = (which && cur !== which) ? which : "";
+      if (next) scr.setAttribute("data-mobile-drawer", next);
+      else scr.removeAttribute("data-mobile-drawer");
+      if (bd) bd.classList.toggle("hidden", !next);
+      if (cl) cl.classList.toggle("hidden", !next);
+      document.querySelectorAll(".m-dock-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.drawer === next);
+      });
+    };
+    document.querySelectorAll(".m-dock-btn").forEach((b) => {
+      b.addEventListener("click", () => setMobileDrawer(b.dataset.drawer));
+    });
+    if ($("m-strip-opp")) $("m-strip-opp").addEventListener("click", () => setMobileDrawer("opp"));
+    if ($("m-strip-self")) $("m-strip-self").addEventListener("click", () => setMobileDrawer("self"));
+    if ($("mobile-log-ticker")) $("mobile-log-ticker").addEventListener("click", () => setMobileDrawer("log"));
+    if ($("mobile-drawer-backdrop")) $("mobile-drawer-backdrop").addEventListener("click", () => setMobileDrawer(""));
+    if ($("mobile-drawer-close")) $("mobile-drawer-close").addEventListener("click", () => setMobileDrawer(""));
 
     $("btn-host").addEventListener("click", () => {
       NET.hostWithCode(lobbyMode, lobbyPlayerCount);
