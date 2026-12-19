@@ -1120,24 +1120,18 @@
     dsBtn.classList.toggle("hidden", !(actor.dragonSlayerActive && actor.dragonSlayerStrikeReady));
     dsBtn.disabled = !isMyTurn;
 
-    // Update mobile compact HP strip & latest log ticker
+    // Update mobile compact HP strip
     const mOpp = $("m-strip-opp");
     const mSelf = $("m-strip-self");
     const mTurn = $("m-strip-turn");
-    const mTicker = $("mobile-log-ticker");
     if (mOpp && opp) {
-      mOpp.textContent = `🎯 ${opp.name} ${opp.hp}/${opp.maxHp}${opp.shield > 0 ? ` 🛡️${opp.shield}` : ""} 💧${opp.mana}`;
+      mOpp.textContent = `🎯 ${opp.name} ${opp.hp}/${opp.maxHp}${opp.shield > 0 ? `🛡️${opp.shield}` : ""}`;
     }
     if (mSelf && actor) {
-      mSelf.textContent = `👤 ${actor.name} ${actor.hp}/${actor.maxHp}${actor.shield > 0 ? ` 🛡️${actor.shield}` : ""} 💧${actor.mana}`;
+      mSelf.textContent = `👤 ${actor.name} ${actor.hp}/${actor.maxHp}${actor.shield > 0 ? `🛡️${actor.shield}` : ""}`;
     }
     if (mTurn) {
-      mTurn.textContent = isMyTurn ? "⚡ 自分のターン" : `⏳ ${viewState.players[viewState.activePlayer]?.name || "相手"}の番`;
-    }
-    if (mTicker && viewState.logs && viewState.logs.length > 0) {
-      const last = viewState.logs[viewState.logs.length - 1];
-      const summary = last.text || (last.actionTitle ? `${last.playerName}: ${last.actionTitle}` : (last.notes && last.notes[last.notes.length - 1]) || "ログを見る...");
-      mTicker.textContent = `📜 ${summary}`;
+      mTurn.textContent = isMyTurn ? "⚡ 自分の番" : `⏳ ${viewState.players[viewState.activePlayer]?.name || "相手"}`;
     }
 
     // Top Row: Opponent (or P2) Cards
@@ -1874,7 +1868,8 @@
       });
     }
 
-    // Mobile battle screen side-edge slide-in drawer toggles
+    // Mobile battle screen side-edge slide-in drawer toggles & classic all-at-once layout toggle
+    const MOBILE_UI_KEY = "myoct_mobile_ui_mode";
     const setMobileDrawer = (which) => {
       const scr = $("screen-battle");
       const bd = $("mobile-drawer-backdrop");
@@ -1890,12 +1885,25 @@
         b.classList.toggle("active", b.dataset.drawer === next);
       });
     };
+    const applyMobileUiMode = (mode) => {
+      const scr = $("screen-battle");
+      if (!scr) return;
+      const m = mode === "classic" ? "classic" : "drawer";
+      scr.setAttribute("data-mobile-layout", m);
+      if (m === "classic") setMobileDrawer("");
+      try { localStorage.setItem(MOBILE_UI_KEY, m); } catch {}
+    };
+    let savedMobileMode = "drawer";
+    try { savedMobileMode = localStorage.getItem(MOBILE_UI_KEY) || "drawer"; } catch {}
+    applyMobileUiMode(savedMobileMode);
+
     document.querySelectorAll(".m-dock-btn").forEach((b) => {
       b.addEventListener("click", () => setMobileDrawer(b.dataset.drawer));
     });
     if ($("m-strip-opp")) $("m-strip-opp").addEventListener("click", () => setMobileDrawer("opp"));
     if ($("m-strip-self")) $("m-strip-self").addEventListener("click", () => setMobileDrawer("self"));
-    if ($("mobile-log-ticker")) $("mobile-log-ticker").addEventListener("click", () => setMobileDrawer("log"));
+    if ($("btn-mobile-to-classic")) $("btn-mobile-to-classic").addEventListener("click", () => applyMobileUiMode("classic"));
+    if ($("btn-mobile-to-drawer")) $("btn-mobile-to-drawer").addEventListener("click", () => applyMobileUiMode("drawer"));
     if ($("mobile-drawer-backdrop")) $("mobile-drawer-backdrop").addEventListener("click", () => setMobileDrawer(""));
     if ($("mobile-drawer-close")) $("mobile-drawer-close").addEventListener("click", () => setMobileDrawer(""));
 

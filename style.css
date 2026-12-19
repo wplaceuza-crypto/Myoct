@@ -1504,45 +1504,92 @@ input[type="text"]:focus, textarea:focus {
 /* Mobile-only elements hidden on desktop */
 .mobile-only { display: none !important; }
 
-/* Mobile Battle UI Overhaul (<= 820px): Side-edge slide-in drawers for stats & log */
+/* Mobile Battle UI Overhaul (<= 820px): Drawer mode (default) & Classic all-at-once toggle */
 @media (max-width: 820px) {
   .mobile-only { display: flex !important; }
   .mobile-only.hidden { display: none !important; }
 
-  .battle-screen {
-    padding: 6px 42px 10px 8px !important; /* Reserve right edge for vertical dock buttons */
+  /* Mode toggle button shared style */
+  .m-toggle-btn {
+    background: #273252;
+    color: #e2e8f0;
+    border: 1px solid #4f5f8f;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  /* Classic bar shown only in classic mode */
+  .mobile-classic-bar {
+    display: none !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: rgba(19, 24, 39, 0.94);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 5px 10px;
+    font-size: 0.74rem;
+  }
+  .m-classic-label {
+    color: #cbd5e1;
+    font-weight: 700;
+  }
+  .battle-screen[data-mobile-layout="classic"] .mobile-classic-bar {
+    display: flex !important;
+  }
+  .battle-screen[data-mobile-layout="classic"] .mobile-hp-strip,
+  .battle-screen[data-mobile-layout="classic"] .mobile-side-dock,
+  .battle-screen[data-mobile-layout="classic"] .mobile-drawer-backdrop,
+  .battle-screen[data-mobile-layout="classic"] .mobile-drawer-close {
+    display: none !important;
+  }
+
+  /* Drawer mode padding reserves right edge for vertical dock buttons */
+  .battle-screen:not([data-mobile-layout="classic"]) {
+    padding: 6px 42px 10px 8px !important;
+  }
+  .battle-screen[data-mobile-layout="classic"] {
+    padding: 6px 8px 12px 8px !important;
   }
   .arena-board {
     gap: 6px !important;
   }
 
-  /* Compact top HP strip */
+  /* Compact top HP strip (drawer mode) */
   .mobile-hp-strip {
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 4px;
     background: rgba(19, 24, 39, 0.94);
     border: 1px solid var(--border);
     border-radius: 9px;
-    padding: 5px 8px;
-    font-size: 0.72rem;
+    padding: 5px 6px;
+    font-size: 0.7rem;
     font-weight: 700;
+    flex-wrap: nowrap;
   }
   .m-strip-btn {
     background: #1a2136;
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 4px 7px;
-    font-size: 0.72rem;
+    padding: 4px 6px;
+    font-size: 0.68rem;
     font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .m-strip-opp { border-left: 3px solid #ef4444; }
   .m-strip-self { border-left: 3px solid #22c55e; }
   .m-strip-turn {
-    font-size: 0.68rem;
+    font-size: 0.64rem;
     color: #fbbf24;
     text-align: center;
     flex: 1;
@@ -1551,23 +1598,7 @@ input[type="text"]:focus, textarea:focus {
     white-space: nowrap;
   }
 
-  /* 1-line latest log ticker */
-  .mobile-log-ticker {
-    width: 100%;
-    text-align: left;
-    background: rgba(15, 20, 34, 0.9);
-    border: 1px solid #2a3552;
-    border-radius: 7px;
-    padding: 6px 10px;
-    font-size: 0.74rem;
-    color: #cbd5e1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    cursor: pointer;
-  }
-
-  /* Right-edge vertical side dock buttons */
+  /* Right-edge vertical side dock buttons (Opponent & Self only) */
   .mobile-side-dock {
     position: fixed;
     right: 0;
@@ -1583,7 +1614,7 @@ input[type="text"]:focus, textarea:focus {
     align-items: center;
     justify-content: center;
     width: 36px;
-    padding: 10px 2px;
+    padding: 12px 2px;
     background: rgba(24, 31, 52, 0.95);
     color: #f1f5f9;
     border: 1px solid #475569;
@@ -1625,17 +1656,23 @@ input[type="text"]:focus, textarea:focus {
     box-shadow: 0 4px 12px rgba(0,0,0,0.4);
   }
 
-  /* Hide inline stats & log on mobile by default; keep .action-dock visible */
-  .arena-mid {
-    display: block !important;
+  /* Drawer mode: hide ONLY opponent & self status cards; keep log (.mid-center) & action-dock visible inline! */
+  .battle-screen:not([data-mobile-layout="classic"]) .arena-mid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
     margin: 0 !important;
   }
-  .mid-left,
-  .mid-center,
-  #hud-self {
+  .battle-screen:not([data-mobile-layout="classic"]) .mid-left,
+  .battle-screen:not([data-mobile-layout="classic"]) #hud-self {
     display: none !important;
   }
-  .mid-right {
+  .battle-screen:not([data-mobile-layout="classic"]) .mid-center {
+    display: flex !important;
+    min-height: 150px !important;
+    max-height: 220px !important;
+  }
+  .battle-screen:not([data-mobile-layout="classic"]) .mid-right {
     display: block !important;
     width: 100%;
   }
@@ -1661,10 +1698,9 @@ input[type="text"]:focus, textarea:focus {
     font-size: 0.78rem !important;
   }
 
-  /* Open slide-in drawer states */
-  .battle-screen[data-mobile-drawer="opp"] .mid-left,
-  .battle-screen[data-mobile-drawer="self"] #hud-self,
-  .battle-screen[data-mobile-drawer="log"] .mid-center {
+  /* Open slide-in drawer states (Opp & Self only) */
+  .battle-screen:not([data-mobile-layout="classic"])[data-mobile-drawer="opp"] .mid-left,
+  .battle-screen:not([data-mobile-layout="classic"])[data-mobile-drawer="self"] #hud-self {
     display: flex !important;
     flex-direction: column;
     position: fixed !important;
@@ -1679,10 +1715,6 @@ input[type="text"]:focus, textarea:focus {
     padding: 46px 12px 16px 12px !important;
     overflow-y: auto !important;
     box-shadow: -8px 0 30px rgba(0, 0, 0, 0.65);
-  }
-  .battle-screen[data-mobile-drawer="log"] .rp-log-feed {
-    flex: 1 !important;
-    max-height: none !important;
   }
 
   /* Crisp horizontal-scrollable skill card rows on mobile */

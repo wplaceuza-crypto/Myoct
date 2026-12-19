@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f1117" />
   <link rel="manifest" href="manifest.json" />
   <title>Myoct! RPCG — 混沌決闘</title>
-  <link rel="stylesheet" href="style.css?v=20261217a" />
+  <link rel="stylesheet" href="style.css?v=20261219a" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -338,17 +338,20 @@
       </div>
 
       <div class="arena-board">
-        <!-- Mobile-only Compact HP Strip, Latest Log Ticker, Right-Edge Drawer Buttons & Backdrop -->
+        <!-- Mobile-only Compact HP Strip, Mode Toggle, Right-Edge Drawer Buttons (Opp/Self only) & Backdrop -->
+        <div id="mobile-classic-bar" class="mobile-only mobile-classic-bar">
+          <span class="m-classic-label">📋 全部一気表示中</span>
+          <button id="btn-mobile-to-drawer" class="m-toggle-btn" type="button">📱 簡易表示へ切替</button>
+        </div>
         <div id="mobile-hp-strip" class="mobile-only mobile-hp-strip">
           <button id="m-strip-opp" class="m-strip-btn m-strip-opp" type="button">🎯 相手 --/--</button>
           <span id="m-strip-turn" class="m-strip-turn">待機中</span>
           <button id="m-strip-self" class="m-strip-btn m-strip-self" type="button">👤 自分 --/--</button>
+          <button id="btn-mobile-to-classic" class="m-toggle-btn" type="button" title="前の全部一気表示へ切替">📋 全表示</button>
         </div>
-        <button id="mobile-log-ticker" class="mobile-only mobile-log-ticker" type="button">📜 ログを見る...</button>
         <div id="mobile-side-dock" class="mobile-only mobile-side-dock">
           <button id="m-dock-opp" class="m-dock-btn" type="button" data-drawer="opp">🎯<span>相手</span></button>
           <button id="m-dock-self" class="m-dock-btn" type="button" data-drawer="self">👤<span>自分</span></button>
-          <button id="m-dock-log" class="m-dock-btn" type="button" data-drawer="log">📜<span>ログ</span></button>
         </div>
         <div id="mobile-drawer-backdrop" class="mobile-only mobile-drawer-backdrop hidden"></div>
         <button id="mobile-drawer-close" class="mobile-only mobile-drawer-close hidden" type="button">✕ 閉じる</button>
@@ -562,10 +565,10 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261217a"></script>
-  <script src="engine.js?v=20261217a"></script>
-  <script src="net.js?v=20261217a"></script>
-  <script src="ai.js?v=20261217a"></script>
-  <script src="app.js?v=20261217a"></script>
+  <script src="data.js?v=20261219a"></script>
+  <script src="engine.js?v=20261219a"></script>
+  <script src="net.js?v=20261219a"></script>
+  <script src="ai.js?v=20261219a"></script>
+  <script src="app.js?v=20261219a"></script>
 </body>
 </html>
