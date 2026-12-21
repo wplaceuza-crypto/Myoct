@@ -1177,7 +1177,7 @@ window.MYOCT_AI = (function () {
     }
 
     const isReactiveDefense =
-      ["015", "012", "043", "058", "082", "104", "init_fatal_stance"].includes(action.skillId) ||
+      ["015", "012", "043", "058", "082", "104", "105", "init_fatal_stance"].includes(action.skillId) ||
       (action.type === "wait" && sanState.players[npcIdx] && sanState.players[npcIdx].emperorGuardActive);
 
     if (mode === "supreme") {

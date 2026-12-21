@@ -947,6 +947,8 @@
     if (p.lordOfSilenceTurns > 0) tags.push(`👑 静寂の諸王(残${p.lordOfSilenceTurns})`);
     if (p.emperorGuardActive) tags.push(`🛡️ 近衛装備(ATK6/SPD+15)`);
     if (p.emperorShieldGuardActive) tags.push(`🛡️ 盾ガード(-80%)`);
+    if (p.parryReflectActive) tags.push(`🛡️⚔️ 弾き(攻撃反射)`);
+    if (p.meltdownStacks > 0) tags.push(`☢️ メルトダウン${p.meltdownStacks > 1 ? "×" + p.meltdownStacks : ""}`);
     if (p.activeMoonlight) tags.push(`🌙 月光(ATK×1.3)`);
     if (p.windToFlowerTurns > 0) tags.push(`🌸 華には風と(速度-30%/被ダメ+30%・残${p.windToFlowerTurns})`);
     if (p.cloudsToMoonTurns > 0) tags.push(`☁️ 月には叢雲(与ダメ-30%・残${p.cloudsToMoonTurns})`);
@@ -1470,6 +1472,7 @@
       if (def.id === "081") extraNote = ` [現在威力:${actor.icicleAtkBonus} / 固有確定率:${actor.icicleAcc}%]`;
       if (sl.halfNextCt) extraNote += ` [❄️次回CT半減]`;
       if (sl.arsonTurns > 0) extraNote += ` [🔥放火中:発動で最大体力-5 / 残${sl.arsonTurns}T未発動で除外]`;
+      if (sl.nuclearStacks > 0) extraNote += ` [☢️核汚染:発動で${3 * sl.nuclearStacks}ダメ]`;
 
       const wrap = document.createElement("div");
       wrap.className = "tcg-card-wrap";

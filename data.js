@@ -589,12 +589,12 @@ window.MYOCT_DATA = (function () {
       no: "初期",
       name: "致命の剣",
       category: "attack",
-      categoryLabel: "攻撃スキル",
+      categoryLabel: "多段階ATK",
       cost: 0,
       cd: 3,
       tags: [],
       isMelee: true,
-      desc: "4のダメージを3回与えて、それぞれ［出血］を15蓄積させる。［構え］があるなら、それを失い［即効］を得る。"
+      desc: "4のダメージを2回与え、命中するたびに自分のランダムなスキルのCTを1短縮する。［構え］があるなら、それを失い［即効］を得る。"
     }
   ];
 
@@ -1143,6 +1143,16 @@ window.MYOCT_DATA = (function () {
       id: "104", no: "104", name: "エンペラーズ・ガード", category: "defense", categoryLabel: "武装・防御",
       cost: 0, cd: 3, tags: [],
       desc: "近衛の兜・片手剣・片手盾を装備する（攻撃力6の1回攻撃・速度+15）。何もせず終了したターンは盾ガードで被ダメ-80%。再使用時に全スキルCTを1短縮し、このスキルは［除外］される。"
+    },
+    {
+      id: "105", no: "105", name: "弾き", category: "defense", categoryLabel: "防御スキル",
+      cost: 2, cd: 3, tags: [],
+      desc: "次のターン、攻撃を受けた場合、その攻撃を相手に返す。"
+    },
+    {
+      id: "106", no: "106", name: "メルトダウン", category: "obstruction", categoryLabel: "妨害スキル",
+      cost: 0, cd: 0, tags: ["除去"],
+      desc: "以降、毎ターン自分と相手のランダムなスキル1つに、発動した時に自身へ3ダメージを与える［核汚染］を付与する。［除去］"
     }
   ];
 

@@ -39,6 +39,7 @@ window.MYOCT_ENGINE = (function () {
       trapped: false,
       sticky: false,
       arsonTurns: 0, // 065 放火
+      nuclearStacks: 0, // 106 メルトダウン［核汚染］
       frozenByIce: false, // 080 氷結
       halfNextCt: false, // 080 氷結 payoff
       externalCt: false, // 083 アイスメルティング (CT caused by external source)
@@ -82,6 +83,8 @@ window.MYOCT_ENGINE = (function () {
       dragonSlayerStrikeReady: false,
       emperorGuardActive: false, // 104 エンペラーズ・ガード［近衛装備］
       emperorShieldGuardActive: false, // 104 盾ガード（被ダメ-80%）
+      parryReflectActive: false, // 105 弾き（次ターン攻撃を受けたら返す）
+      meltdownStacks: 0, // 106 メルトダウン（毎ターン双方ランダムスキルに核汚染）
       pendingMoonlight: false, // 獣人 初期スキル［月光］
       activeMoonlight: false,
       usedCloudsToMoonThisRoll: false, // 幽閉術師 初期スキル連携
@@ -588,6 +591,7 @@ window.MYOCT_ENGINE = (function () {
     // "Until next turn starts" buffs expire cleanly here
     actor.hellionDefActive = false;
     actor.emperorShieldGuardActive = false;
+    actor.parryReflectActive = false;
     actor.fujiDeathBonusActive = false;
     if (actor.purityImmuneTurns > 0) actor.purityImmuneTurns -= 1;
     if (actor.silenceTurns > 0) actor.silenceTurns -= 1;
@@ -936,6 +940,23 @@ window.MYOCT_ENGINE = (function () {
       return { totalAfterDef: 0, hpDamage: 0, shieldAbsorbed: 0 };
     }
 
+    // 105 弾き (reflect opponent attack back to attacker)
+    if (!pierceAll && !isSelfSkill && !opts.isCounter && !opts.isReflect && defender.parryReflectActive && rawDamage > 0 && attacker && attacker.index !== defender.index) {
+      defender.parryReflectActive = false;
+      const reflectedDmg = ceil(rawDamage);
+      notes.push(`🛡️⚔️ ${defender.name}の［弾き］発動！攻撃(${reflectedDmg})を${attacker.name}へ跳ね返した！`);
+      applyDamage(state, attacker, reflectedDmg, {
+        ignoreDef: opts.ignoreDef || 0,
+        ignoreAllDef: !!opts.ignoreAllDef,
+        fixedDamage: !!opts.fixedDamage,
+        isSkillDamage: !!opts.isSkillDamage,
+        attacker: defender,
+        isCounter: true,
+        isReflect: true
+      }, notes);
+      return { totalAfterDef: 0, hpDamage: 0, shieldAbsorbed: 0 };
+    }
+
     const dStats = getEffectiveStats(defender);
     let dmg = ceil(rawDamage);
 
@@ -1265,6 +1286,8 @@ window.MYOCT_ENGINE = (function () {
       () => { if (target.godsWarriorActive) { target.godsWarriorActive = false; return true; } return false; },
       () => { if (target.dragonSlayerActive) { target.dragonSlayerActive = false; target.dragonSlayerNormalCd = 0; target.dragonSlayerStrikeReady = false; target.dragonSlayerStrikePending = false; return true; } return false; },
       () => { if (target.emperorGuardActive) { target.emperorGuardActive = false; target.emperorShieldGuardActive = false; return true; } return false; },
+      () => { if (target.parryReflectActive) { target.parryReflectActive = false; return true; } return false; },
+      () => { if (target.meltdownStacks > 0) { target.meltdownStacks = 0; return true; } return false; },
       () => { if (target.activeMoonlight || target.pendingMoonlight) { target.activeMoonlight = false; target.pendingMoonlight = false; return true; } return false; },
       () => { if (target.phantomTwinActive) { target.phantomTwinActive = false; return true; } return false; },
       () => { if (target.thousandWingsTurns > 0) { target.thousandWingsTurns = 0; target.thousandWingsSpd = 0; target.thousandWingsAtkReady = false; return true; } return false; },
@@ -1337,6 +1360,8 @@ window.MYOCT_ENGINE = (function () {
     if (target.nonEuclideanTurns > 0) pool.push({ label: "非ユークリッド", run: () => { target.nonEuclideanTurns = 0; } });
     if (target.hellGateStacks > 0) pool.push({ label: "地獄門", run: () => { target.hellGateStacks = 0; } });
     if (target.hellionDefActive) pool.push({ label: "拒食", run: () => { target.hellionDefActive = false; } });
+    if (target.parryReflectActive) pool.push({ label: "弾き構え", run: () => { target.parryReflectActive = false; } });
+    if (target.meltdownStacks > 0) pool.push({ label: "メルトダウン", run: () => { target.meltdownStacks = 0; } });
     if (target.rebirthStacks > 0) pool.push({ label: "再誕", run: () => { target.rebirthStacks = 0; } });
     if (target.lifeClingLeft > 0) pool.push({ label: "生への執着", run: () => { target.lifeClingLeft = 0; } });
     if (target.muramasaStacks > 0) pool.push({ label: "ムラマサ", run: () => { target.muramasaStacks = 0; } });
@@ -1648,10 +1673,17 @@ window.MYOCT_ENGINE = (function () {
           actor.fatalStanceActive = false;
           notes.push(`⚡ ［構え］を消費して［致命の剣］が［即効］化！`);
         }
-        for (let h = 0; h < 3 && opp.hp > 0; h++) {
+        const hits = 2 + oh;
+        for (let h = 0; h < hits && opp.hp > 0; h++) {
           const res = dealSkillAttack(4 + oh, 1, { isMelee: true });
-          if (res.hitAny && opp.hp > 0) {
-            addBleed(state, opp, 15, notes);
+          if (res.hitAny) {
+            const cdPool = [...actor.initialSlots, ...actor.drawnSlots].filter((sl) => !sl.exiled && sl.cdRemaining > 0);
+            if (cdPool.length > 0) {
+              const pick = cdPool[randInt(0, cdPool.length - 1)];
+              pick.cdRemaining = Math.max(0, pick.cdRemaining - 1);
+              const pDef = DATA.getSkill(pick.skillId);
+              notes.push(`⏳ ［致命の剣］命中！「${pDef ? pDef.name : pick.skillId}」のCTを1短縮（残${pick.cdRemaining}）！`);
+            }
           }
         }
         break;
@@ -2633,6 +2665,20 @@ window.MYOCT_ENGINE = (function () {
         }
         break;
       }
+      case "105": {
+        if (canReceiveBuff(actor)) {
+          actor.parryReflectActive = true;
+          notes.push(`🛡️⚔️ ［弾き］発動！次のターン開始時まで、受けた攻撃を1回相手に返す！`);
+        } else {
+          notes.push(`🚫 強化不可状態のため［弾き］は発動しなかった！`);
+        }
+        break;
+      }
+      case "106": {
+        actor.meltdownStacks += 1;
+        notes.push(`☢️ ［メルトダウン］起動！（×${actor.meltdownStacks}）以降、毎ターン双方のランダムなスキルに［核汚染］（発動時3ダメ）を付与！`);
+        break;
+      }
       default: {
         const ce = skillDef.customEffect;
         if (ce) {
@@ -2864,6 +2910,14 @@ window.MYOCT_ENGINE = (function () {
           actor.maxHp = Math.max(1, actor.maxHp - burnMax);
           if (actor.hp > actor.maxHp) actor.hp = actor.maxHp;
           notes.push(`🔥 ［放火］発動！最大体力を ${burnMax} 失った（最大体力:${actor.maxHp}）`);
+        }
+
+        // 106 メルトダウン［核汚染］
+        if (slot.nuclearStacks > 0) {
+          const nDmg = 3 * slot.nuclearStacks;
+          slot.nuclearStacks = 0;
+          notes.push(`☢️ ［核汚染］発動！`);
+          applyDamage(state, actor, nDmg, { isSkillDamage: true, isSelfSkill: false }, notes);
         }
 
         const isWindCombo = skillDef.id === "init_wind_to_flower" && actor.usedCloudsToMoonLastRoll;
@@ -3118,6 +3172,23 @@ window.MYOCT_ENGINE = (function () {
       opp.drawnSlots[oppIdx] = mySlot;
       mySlot.revealed = true;
       endNotes.push(`🚩 革命発生！［084 独裁政治］が ${opp.name} の5番目スキルと入れ替わった！`);
+    }
+
+    // 106 メルトダウン per-turn nuclear contamination
+    if (actor.meltdownStacks > 0) {
+      const myPool = [...actor.initialSlots, ...actor.drawnSlots].filter((sl) => !sl.exiled);
+      const oppPool = [...opp.initialSlots, ...opp.drawnSlots].filter((sl) => !sl.exiled);
+      for (let i = 0; i < actor.meltdownStacks; i++) {
+        if (myPool.length > 0) {
+          const p = myPool[randInt(0, myPool.length - 1)];
+          p.nuclearStacks = (p.nuclearStacks || 0) + 1;
+        }
+        if (oppPool.length > 0 && canReceiveDebuff(opp)) {
+          const q = oppPool[randInt(0, oppPool.length - 1)];
+          q.nuclearStacks = (q.nuclearStacks || 0) + 1;
+        }
+      }
+      endNotes.push(`☢️ ［メルトダウン］${actor.name}と${opp.name}のランダムなスキルに［核汚染］を付与！（各${actor.meltdownStacks}回）`);
     }
 
     // 021 魔刻変換 delayed skills
@@ -3471,8 +3542,8 @@ window.MYOCT_ENGINE = (function () {
         }
       } else {
         if (!opp.jobRevealed) opp.jobId = "HIDDEN";
-        opp.initialSlots = opp.initialSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false });
-        opp.drawnSlots = opp.drawnSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false });
+        opp.initialSlots = opp.initialSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false, nuclearStacks: 0 });
+        opp.drawnSlots = opp.drawnSlots.map((sl) => sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false, nuclearStacks: 0 });
       }
     }
     clone.logs = clone.logs.filter((l) => l.privateTo === undefined || l.privateTo === viewerIdx);
@@ -3491,10 +3562,10 @@ window.MYOCT_ENGINE = (function () {
       } else {
         if (!p.jobRevealed) p.jobId = "HIDDEN";
         p.initialSlots = p.initialSlots.map((sl) =>
-          sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false, arsonTurns: 0 }
+          sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false, arsonTurns: 0, nuclearStacks: 0 }
         );
         p.drawnSlots = p.drawnSlots.map((sl) =>
-          sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false, arsonTurns: 0 }
+          sl.revealed ? sl : { ...sl, skillId: "HIDDEN", trapped: false, sticky: false, arsonTurns: 0, nuclearStacks: 0 }
         );
       }
     }
