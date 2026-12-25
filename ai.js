@@ -2023,12 +2023,26 @@ window.MYOCT_AI = (function () {
     const list = loadStoredReplays();
     let stepCount = 0;
     let humanWins = 0;
+    let pvpCount = 0;
+    let npcCount = 0;
     for (const m of list) {
       stepCount += (m.steps && m.steps.length) || 0;
       const wp = (m.players || []).find((p) => p.index === m.winner);
       if (wp && wp.isHuman) humanWins++;
+      if (m.isNpcMatch) npcCount++;
+      else pvpCount++;
     }
-    return { matchCount: list.length, stepCount, humanWins };
+    return { matchCount: list.length, stepCount, humanWins, pvpCount, npcCount };
+  }
+
+  function importExternalReplay(matchObj) {
+    if (!matchObj || !Array.isArray(matchObj.steps) || matchObj.steps.length === 0) return false;
+    const stored = loadStoredReplays();
+    const id = matchObj.id || `m_${Date.now()}_${Math.floor(Math.random() * 1e6).toString(36)}`;
+    if (stored.some((m) => m.id === id)) return false;
+    stored.push({ ...matchObj, id });
+    saveStoredReplays(stored);
+    return true;
   }
 
   function exportReplays() {
@@ -2134,8 +2148,10 @@ window.MYOCT_AI = (function () {
     startMatchEpisode,
     chooseAction,
     recordMatchOutcome,
+    resetActiveReplay,
     recordTurnForReplay,
     finalizeMatchReplay,
+    importExternalReplay,
     getReplayStats,
     exportReplays,
     clearReplays,

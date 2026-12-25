@@ -164,7 +164,24 @@
     const el = $("replay-stats-text");
     if (!el || !AI || !AI.getReplayStats) return;
     const rs = AI.getReplayStats();
-    el.textContent = `📜 対戦履歴：${rs.matchCount}試合記録中（計${rs.stepCount}手 / 人間勝利${rs.humanWins}回）`;
+    el.textContent = `📜 対戦履歴：${rs.matchCount}試合記録中（対人${rs.pvpCount || 0} / NPC${rs.npcCount || 0}・計${rs.stepCount}手）`;
+  }
+
+  function exportReplayJsonFile() {
+    if (!AI || !AI.exportReplays) return;
+    const data = AI.exportReplays();
+    if (!data.matches || data.matches.length === 0) {
+      alert("まだ記録された対戦履歴がありません。対人戦やNPC戦を1試合以上プレイすると自動で記録されます。");
+      return;
+    }
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    a.href = url;
+    a.download = `myoct_replays_${stamp}_${data.matches.length}games.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function refreshNpcDeckSelectors() {
@@ -353,8 +370,14 @@
         res = ENG.performAction(hostAuthState, playerIdx, intent.action);
         if (hostAuthState.phase === "finished" && !npcConfig.enabled && !npcMatchRecorded && AI && AI.finalizeMatchReplay) {
           npcMatchRecorded = true;
-          AI.finalizeMatchReplay(hostAuthState, []);
+          const savedMatch = AI.finalizeMatchReplay(hostAuthState, []);
           updateReplayStatsUi();
+          if (savedMatch && sessionMode === "host") {
+            for (let gIdx = 1; gIdx < hostAuthState.players.length; gIdx++) {
+              NET.sendTo(gIdx, { type: "match_replay", match: savedMatch });
+            }
+            NET.sendSpectators({ type: "match_replay", match: savedMatch });
+          }
         }
         break;
       case "set_draft_skills":
@@ -389,9 +412,10 @@
         hostAuthState = ENG.createGameState(settings);
         selectedMulligan.clear();
         selectedTargets = {};
+        npcMatchRecorded = false;
+        if (AI && AI.resetActiveReplay) AI.resetActiveReplay();
         if (npcConfig.enabled && AI) {
           AI.startMatchEpisode();
-          npcMatchRecorded = false;
           for (const nIdx of npcConfig.npcIndices) {
             AI.autoSetupNpc(hostAuthState, nIdx, {
               difficulty: npcConfig.difficulty,
@@ -447,6 +471,8 @@
           isVerify ? `🧪 検証(${pLabel})` : isLawless ? "🔥 無法(3人)" : isFree ? `🃏 自由編成(${pLabel})` : isDraft ? `🎯 ドラフト(${pLabel})` : `ローカル${pLabel}対戦`,
           "badge-ok"
         );
+        npcMatchRecorded = false;
+        if (AI && AI.resetActiveReplay) AI.resetActiveReplay();
         hostAuthState = ENG.createGameState({
           hideSecretInfo: false,
           verifyMode: isVerify,
@@ -461,6 +487,8 @@
         localSetupTab = 0;
         broadcastState();
       } else if (mode === "host") {
+        npcMatchRecorded = false;
+        if (AI && AI.resetActiveReplay) AI.resetActiveReplay();
         hostAuthState = ENG.createGameState({
           hideSecretInfo: true,
           verifyMode: isVerify,
@@ -547,6 +575,11 @@
           render();
         } else if (msg.type === "spectator_count") {
           updateSpectatorBadge(msg.spectatorCount);
+        } else if (msg.type === "match_replay") {
+          if (AI && AI.importExternalReplay && msg.match) {
+            AI.importExternalReplay(msg.match);
+            updateReplayStatsUi();
+          }
         } else if (msg.type === "error") {
           alert(msg.message);
         }
@@ -1720,6 +1753,8 @@
       AI.startMatchEpisode();
 
       setConnBadge(`🤖 NPC戦(${diffLabel})`, "badge-ok");
+      npcMatchRecorded = false;
+      if (AI && AI.resetActiveReplay) AI.resetActiveReplay();
       hostAuthState = ENG.createGameState({
         hideSecretInfo: true,
         verifyMode: isVerify,
@@ -1820,22 +1855,11 @@
 
     const btnReplayExport = $("btn-replay-export");
     if (btnReplayExport) {
-      btnReplayExport.addEventListener("click", () => {
-        if (!AI || !AI.exportReplays) return;
-        const data = AI.exportReplays();
-        if (!data.matches || data.matches.length === 0) {
-          alert("まだ記録された対戦履歴がありません。NPC戦や対人戦を1試合以上プレイすると自動で記録されます。");
-          return;
-        }
-        const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-        a.href = url;
-        a.download = `myoct_replays_${stamp}_${data.matches.length}games.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-      });
+      btnReplayExport.addEventListener("click", exportReplayJsonFile);
+    }
+    const btnVictoryExportReplay = $("btn-victory-export-replay");
+    if (btnVictoryExportReplay) {
+      btnVictoryExportReplay.addEventListener("click", exportReplayJsonFile);
     }
 
     const btnReplayTrain = $("btn-replay-train");
@@ -1950,6 +1974,8 @@
       const pc = isLawless ? 3 : lobbyPlayerCount;
       const pLabel = pc === 3 ? "3人" : "2人";
       setConnBadge(isVerify ? `🧪 検証プレビュー(${pLabel})` : isLawless ? "🔥 無法プレビュー(3人)" : isFree ? `🃏 自由編成(${pLabel})` : isDraft ? `🎯 ドラフト(${pLabel})` : `${pLabel}対戦UIプレビュー`, "badge-info");
+      npcMatchRecorded = false;
+      if (AI && AI.resetActiveReplay) AI.resetActiveReplay();
       hostAuthState = ENG.createGameState({
         hideSecretInfo: true,
         verifyMode: isVerify,
